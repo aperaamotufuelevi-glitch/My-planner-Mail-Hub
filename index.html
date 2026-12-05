@@ -4215,7 +4215,11 @@ $("poWipeGo").onclick=function(){
 #v-uplink #poUpHits button.at,#v-uplink #poUpHits button:hover{background:#E4EEFB}
 #v-uplink #poUpHits button:disabled{opacity:.55;cursor:default}
 #v-uplink #poUpHits small{display:block;color:#5b6675}
-#v-uplink #poUpHits .none{padding:9px 12px;color:#5b6675}</style>
+#v-uplink #poUpHits .none{padding:9px 12px;color:#5b6675}
+#v-uplink #poUpHits button.add{color:#1b7f4b;font-weight:700}
+#v-uplink #poUpNew{display:none;border:2px solid #1b7f4b;border-radius:10px;padding:12px;margin-top:8px}
+#v-uplink #poUpNew.on{display:block}
+#v-uplink #poUpNew input,#v-uplink #poUpNew textarea{width:100%;box-sizing:border-box}</style>
 <script>/* (added Dec 5, 2026) EMAIL LINK: type a name, letter, number, email or address and pick from the matches.
    The old drop-down stays underneath (hidden) and is still what the tab reads, so sending works as before. */
 (function(){
@@ -4227,6 +4231,39 @@ input.type="search";input.id="poUpFind";input.autocomplete="off";input.placehold
 input.setAttribute("role","combobox");input.setAttribute("aria-controls","poUpHits");input.setAttribute("aria-expanded","false");
 hits.id="poUpHits";hits.setAttribute("role","listbox");
 sel.parentNode.insertBefore(input,sel);sel.parentNode.insertBefore(hits,sel);sel.style.display="none";
+/* someone who is not in Contacts yet: saved there, then used */
+var form=document.createElement("div");form.id="poUpNew";
+function field(id,words,html){return '<div class="field"><label class="l" for="'+id+'">'+words+'</label>'+html+'</div>';}
+form.innerHTML='<b>New person</b>'+field("poUpNn","Name",'<input type="text" id="poUpNn">')+field("poUpNp","Phone number",'<input type="tel" id="poUpNp">')+field("poUpNe","Email",'<input type="email" id="poUpNe">')+
+  field("poUpNa","Home address",'<textarea id="poUpNa" rows="2"></textarea>')+'<button type="button" class="primary" id="poUpNs">Save to my contacts and use</button> <button type="button" class="ghost" id="poUpNx">Cancel</button>';
+sel.parentNode.insertBefore(form,sel);
+function val(id){return $(id).value.trim();}
+function newForm(typed){
+  typed=typed.trim();
+  var mail=typed.indexOf("@")>=0,phone=!mail&&/^[\d\s()+.\-]{7,}$/.test(typed);
+  $("poUpNn").value=mail||phone?"":typed;$("poUpNe").value=mail?typed:"";$("poUpNp").value=phone?typed:"";$("poUpNa").value="";
+  close();form.className="on";$(mail||phone?"poUpNn":"poUpNp").focus();
+}
+function use(c){
+  if(!Array.prototype.some.call(sel.options,function(o){return o.value===c.id;})){var o=document.createElement("option");o.value=c.id;o.textContent=c.name;sel.appendChild(o);}
+  sel.value="";choose(c.id);form.className="";show();
+}
+function saveNew(){
+  var D=C.data(),name=val("poUpNn").replace(/\s+/g," "),phone=val("poUpNp"),mail=val("poUpNe"),home=val("poUpNa");
+  if(!name){C.toast("Type their name.","bad");$("poUpNn").focus();return;}
+  if(!phone&&!mail){C.toast("Type a phone number or an email.","bad");$("poUpNp").focus();return;}
+  if(phone&&phone.replace(/\D/g,"").length<7){C.toast("That phone number looks too short.","bad");$("poUpNp").focus();return;}
+  if(mail&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(mail)){C.toast("That email does not look right.","bad");$("poUpNe").focus();return;}
+  var had=(D.contacts||[]).filter(function(c){return String(c.name||"").trim().toLowerCase()===name.toLowerCase();})[0];
+  if(had){   /* already saved under that name: only fill what is empty, never overwrite */
+    var i=info(had);
+    if(!i.phones.length&&phone)had.phone=phone;if(!i.mails.length&&mail)had.email=mail;if(!had.homeAddr&&home)had.homeAddr=home;
+    C.save();C.renderContacts();use(had);C.toast(had.name+" is already in your contacts. Nothing saved there was replaced.","good",7000);return;
+  }
+  var groups=(D.settings||{}).groups||["Other"];
+  var c={id:Date.now().toString(36)+Math.random().toString(36).slice(2,7),created:Date.now(),title:"",name:name,email:mail,phone:phone,group:groups.indexOf("Other")>=0?"Other":groups[groups.length-1],addr:"",bday:"",notes:"",homeAddr:home,morePhones:[],moreEmails:[]};
+  D.contacts.push(c);C.save();C.renderContacts();C.refresh();use(c);C.toast(name+" saved to your contacts.","good");
+}
 var label=sel.parentNode.querySelector('label[for="poUpWho"]');if(label)label.htmlFor="poUpFind";
 function values(l){return (l||[]).map(function(x){return x&&x.value;});}
 function info(c){return {phones:[c.phone].concat(values(c.morePhones)).filter(Boolean),mails:[c.email].concat(values(c.moreEmails)).filter(Boolean),addr:[c.addr,c.homeAddr].filter(Boolean).join(" ").replace(/\s+/g," ")};}
@@ -4247,11 +4284,13 @@ function draw(){
     var more=[x.i.phones.join(", "),x.i.mails.join(", "),x.i.addr].filter(Boolean).join(" · ");
     return '<button type="button" role="option" data-id="'+E(x.c.id)+'"'+(x.can?"":" disabled")+'><b>'+E(x.name)+'</b><small>'+E(x.can?more:"No phone number or email saved")+'</small></button>';
   }).join(""):'<div class="none">No one found.</div>';
+  var typed=input.value.trim();
+  if(typed&&!found.some(function(x){return x.name.toLowerCase()===typed.toLowerCase();}))hits.innerHTML+='<button type="button" role="option" class="add" data-new>+ Add “'+E(typed)+'” as a new person</button>';
   hits.className="on";input.setAttribute("aria-expanded","true");at=-1;
 }
 function choose(id){if(sel.value===id)return;sel.value=id;if(sel.onchange)sel.onchange();}
 function show(){var c=(C.data().contacts||[]).filter(function(x){return x.id===sel.value;})[0];input.value=c?c.name:"";}
-input.addEventListener("input",function(){choose("");draw();});   /* changed words: nobody is chosen until one is picked */
+input.addEventListener("input",function(){form.className="";choose("");draw();});   /* changed words: nobody is chosen until one is picked */
 input.addEventListener("focus",function(){if(!sel.value)draw();});
 input.addEventListener("click",function(){if(!sel.value)draw();else{input.select();draw();}});
 input.addEventListener("blur",function(){setTimeout(function(){if(document.activeElement!==input&&!hits.contains(document.activeElement))close();},200);});
@@ -4264,10 +4303,14 @@ input.addEventListener("keydown",function(e){
 });
 hits.addEventListener("mousedown",function(e){e.preventDefault();});
 hits.addEventListener("click",function(e){
+  if(e.target.closest("button[data-new]")){newForm(input.value);return;}
   var b=e.target.closest("button[data-id]");if(!b||b.disabled)return;
+  form.className="";
   choose(b.getAttribute("data-id"));show();close();input.blur();
 });
-new MutationObserver(function(){if(document.activeElement!==input){show();close();}}).observe(sel,{childList:true});   /* the tab set the person (opened, or clicked in Contacts) */
+$("poUpNs").onclick=saveNew;
+$("poUpNx").onclick=function(){form.className="";input.focus();};
+new MutationObserver(function(){{show();close();}}).observe(sel,{childList:true});   /* the tab set the person (opened, or clicked in Contacts) */
 show();
 })();
 </script>
