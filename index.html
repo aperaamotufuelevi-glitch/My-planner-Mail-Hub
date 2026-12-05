@@ -3599,5 +3599,209 @@ if(dlg){new MutationObserver(inWindow).observe(dlg,{childList:true,subtree:true}
 if(side){new MutationObserver(inSide).observe(side,{childList:true,subtree:true});inSide();}
 })();
 </script>
+<style>/* (added Dec 5, 2026) UPLOAD LINKS */
+#poUp{display:none;position:fixed;inset:0;z-index:2000;background:rgba(10,20,35,.55);padding:20px 10px;overflow:auto}
+#poUp.on{display:block}
+#poUp .card{max-width:720px;margin:0 auto 14px;border-top:5px solid #E3B23C}
+#poUp .poUpClose{display:flex;justify-content:flex-end;max-width:720px;margin:0 auto 8px}
+#poUp select,#poUp input,#poUp textarea{width:100%;box-sizing:border-box}
+#poUp .poUpRow{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;border-bottom:1px solid #e3e8ef;padding:8px 0}
+#poUp img{max-width:100%;max-height:420px;display:block;margin:0 auto;border:1px solid #d5dce6;border-radius:8px}
+#ctList .tt,#ctList .poUpEmail{cursor:pointer}
+#ctList .poUpEmail{text-decoration:underline}
+</style>
+<script>/* (added Dec 5, 2026) UPLOAD LINKS: email a person a one-time link; they upload a screenshot of their appointment and their phone number;
+   the owner checks it here and approves. The event then goes on the Calendar and the reminder call goes to that person only.
+   Separate piece: uses window.poCore; nothing existing is changed. */
+(function(){
+var C=window.poCore,$=function(id){return document.getElementById(id);};
+if(!C||!$("ctList"))return;
+var STORE="po_uplink_v1",REMIND=[["60","1 hour before"],["120","2 hours before"],["1440","1 day before"],["2880","2 days before"]];
+var links=[],open=null,blobUrl="";
+function E(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];});}
+function rd(k){try{return JSON.parse(localStorage.getItem(k))||{};}catch(e){return {};}}
+function wr(k,v){try{localStorage.setItem(k,JSON.stringify(v));}catch(e){}}
+function creds(){   /* the same server sign-in the sync already uses on this device */
+  var sec=rd("myCloudHub.secrets"),own=rd("myCloudSync.v1"),hub=rd("myCloudHub.v1").settings||{};
+  var url=own.url||location.origin,pw=own.pw||sec.serverPassword||hub.serverPassword;
+  if(!own.url&&hub.serverUrl&&!/\/apps\//.test(location.pathname))url=hub.serverUrl;
+  return pw&&/^https?:/.test(url)?{url:url.replace(/\/+$/,""),pw:pw}:null;
+}
+function api(path,body){
+  var c=creds();if(!c)return Promise.reject(new Error("This device is not signed in to your server."));
+  return fetch(c.url+"/api/uplinks/"+path,{method:body?"POST":"GET",headers:{"Authorization":"Bearer "+c.pw,"Content-Type":"application/json"},body:body?JSON.stringify(body):undefined,cache:"no-store"})
+    .then(function(r){if(!r.ok)return r.json().catch(function(){return {};}).then(function(d){throw new Error(d.error||"Server error "+r.status);});return r;});
+}
+function mails(c){return [c.email].concat((c.moreEmails||[]).map(function(x){return x&&x.value;})).filter(Boolean);}
+function contacts(){return (C.data().contacts||[]).slice().sort(function(a,b){return String(a.name).localeCompare(String(b.name));});}
+function byId(id){return contacts().filter(function(c){return c.id===id;})[0];}
+function usPhone(v){   /* the numbers the reminder calls can ring: U.S., American Samoa, Samoa (+685) */
+  var s=String(v||"").trim(),d=s.replace(/\D/g,"");
+  if(d.indexOf("685")===0&&(s.charAt(0)==="+"||d.length>=8)&&d.length<=10&&s.charAt(0)==="+")return "+"+d;
+  if(d.length===10)d="1"+d;
+  return /^1[2-9]\d{2}[2-9]\d{6}$/.test(d)?"+"+d:"";
+}
+/* ---------- window ---------- */
+var box=document.createElement("div");box.id="poUp";box.setAttribute("role","dialog");box.setAttribute("aria-label","Upload links");
+box.innerHTML='<div class="poUpClose"><button type="button" class="ghost" data-up="close">Close</button></div>'+
+ '<div class="card" id="poUpReview" style="display:none"></div>'+
+ '<div class="card"><h3>Received — waiting for your approval</h3><div id="poUpGot"></div></div>'+
+ '<div class="card" id="poUpSend"><h3>Send an upload link</h3>'+
+ '<div class="field"><label class="l" for="poUpWho">Person</label><select id="poUpWho"></select></div>'+
+ '<div class="field"><label class="l" for="poUpMail">Email address</label><select id="poUpMail"></select></div>'+
+ '<div class="field"><label class="l" for="poUpSubj">Subject</label><input type="text" id="poUpSubj"></div>'+
+ '<div class="field"><label class="l" for="poUpMsg">Message (the link is added under your words)</label><textarea id="poUpMsg" style="min-height:90px"></textarea></div>'+
+ '<button type="button" class="primary" data-up="send">Send link</button><div class="note" id="poUpOut"></div></div>'+
+ '<div class="card"><h3>Links not used yet</h3><div id="poUpWait"></div></div>';
+document.body.appendChild(box);
+var btns=[];
+function paintBadge(){
+  var n=links.filter(function(l){return l.state==="received";}).length;
+  btns.forEach(function(b){b.textContent="📤 Upload links"+(n?" ("+n+" to approve)":"");});
+}
+function addButton(){
+  var h=document.querySelector("#v-reminders .rmHero");if(!h||$("poUpBtn"))return;
+  var b=document.createElement("button");b.type="button";b.id="poUpBtn";(h.lastElementChild||h).appendChild(b);btns.push(b);
+  b.onclick=function(){show();};paintBadge();
+}
+function fillWho(id,mail){
+  var list=contacts().filter(function(c){return mails(c).length;});
+  $("poUpWho").innerHTML='<option value="">Choose a person…</option>'+list.map(function(c){return '<option value="'+E(c.id)+'">'+E(c.name)+'</option>';}).join("");
+  $("poUpWho").value=id||"";fillMail(mail);
+}
+function fillMail(mail){
+  var c=byId($("poUpWho").value),m=c?mails(c):[];
+  $("poUpMail").innerHTML=m.map(function(v){return '<option>'+E(v)+'</option>';}).join("");
+  if(mail&&m.indexOf(mail)>=0)$("poUpMail").value=mail;
+}
+$("poUpWho").onchange=function(){fillMail();};
+function show(personId,mail){
+  if(personId){var c=byId(personId);if(c&&!mails(c).length){C.toast(c.name+" has no email saved.","bad");return;}}
+  var s=rd(STORE);$("poUpSubj").value=s.subject||"";$("poUpMsg").value=s.message||"";$("poUpOut").textContent="";
+  fillWho(personId,mail);closeReview();box.classList.add("on");box.scrollTop=0;
+  if(personId)$("poUpSend").scrollIntoView();
+  refresh(true);
+}
+function refresh(loud){
+  if(!creds()){if(loud)$("poUpGot").innerHTML='<div class="empty">This device is not signed in to your server.</div>';return Promise.resolve();}
+  return api("list").then(function(r){return r.json();}).then(function(d){links=d.links||[];paintBadge();paintLists();})
+    .catch(function(e){if(loud)$("poUpGot").innerHTML='<div class="empty">'+E(e.message)+'</div>';});
+}
+function when(t){return new Date(t).toLocaleString(undefined,{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"});}
+function paintLists(){
+  var got=links.filter(function(l){return l.state==="received";}),wait=links.filter(function(l){return l.state==="waiting";});
+  $("poUpGot").innerHTML=got.length?got.map(function(l){return '<div class="poUpRow"><div><b>'+E(l.name)+'</b><div class="note">Received '+E(when(l.receivedAt))+' · '+E(l.phone)+'</div></div><button type="button" class="primary sm" data-up="review" data-id="'+E(l.id)+'">Review</button></div>';}).join(""):'<div class="empty">Nothing waiting.</div>';
+  $("poUpWait").innerHTML=wait.length?wait.map(function(l){return '<div class="poUpRow"><div><b>'+E(l.name)+'</b><div class="note">'+E(l.email)+' · made '+E(when(l.created))+'</div></div><button type="button" class="danger sm" data-up="cancel" data-id="'+E(l.id)+'">Cancel link</button></div>';}).join(""):'<div class="empty">None.</div>';
+}
+function send(btn){
+  var c=byId($("poUpWho").value),to=$("poUpMail").value,subj=$("poUpSubj").value.trim(),msg=$("poUpMsg").value.trim(),out=$("poUpOut");
+  if(!c){C.toast("Choose a person.","bad");return;}
+  if(!to){C.toast("Choose an email address.","bad");return;}
+  if(!subj){C.toast("Type a subject.","bad");$("poUpSubj").focus();return;}
+  wr(STORE,{subject:subj,message:msg});btn.disabled=true;out.textContent="Sending…";
+  var url="",id="",st=C.data().settings||{};
+  api("new",{personId:c.id,name:c.name,email:to,from:st.myName||""}).then(function(r){return r.json();}).then(function(d){
+    url=d.url;id=d.link.id;
+    return C.sendEmail({to:to,toName:c.name,subject:subj,text:(msg?msg+"\n\n":"")+url});
+  }).then(function(){out.textContent="";C.toast("Link sent to "+to,"good");refresh();})
+   .catch(function(e){out.textContent=url?"The email was not sent ("+e.message+"). You can copy this link and send it yourself: "+url:"Not sent: "+e.message;refresh();})
+   .then(function(){btn.disabled=false;});
+}
+/* ---------- review and approve ---------- */
+function closeReview(){open=null;if(blobUrl){URL.revokeObjectURL(blobUrl);blobUrl="";}$("poUpReview").style.display="none";$("poUpReview").innerHTML="";}
+function field(id,label,html){return '<div class="field"><label class="l" for="'+id+'">'+label+'</label>'+html+'</div>';}
+function review(id){
+  var l=links.filter(function(x){return x.id===id;})[0];if(!l)return;
+  closeReview();var me=open={link:l,file:null,read:[],typed:{}};
+  var types=(C.data().settings||{}).eventTypes||["Appointment"],R=$("poUpReview");
+  R.innerHTML='<h3>Check what '+E(l.name)+' sent</h3><div id="poUpPic" class="note">Opening the file…</div><div class="note" id="poUpAi"></div>'+
+   '<div class="field" id="poUpPickF" style="display:none"><label class="l" for="poUpPick">More than one date was found — choose one</label><select id="poUpPick"></select></div>'+
+   field("poUpT","Title on your calendar",'<input type="text" id="poUpT">')+field("poUpD","Date",'<input type="date" id="poUpD">')+field("poUpH","Time",'<input type="time" id="poUpH">')+
+   field("poUpL","Location",'<input type="text" id="poUpL">')+
+   field("poUpY","Type",'<select id="poUpY">'+types.map(function(t){return '<option'+(t==="Appointment"?" selected":"")+'>'+E(t)+'</option>';}).join("")+'</select>')+
+   field("poUpP","Phone number that gets the reminder call",'<input type="tel" id="poUpP" value="'+E(l.phone)+'">')+
+   field("poUpM","Call them",'<select id="poUpM">'+REMIND.map(function(r){return '<option value="'+r[0]+'"'+(r[0]===l.remind?" selected":"")+'>'+r[1]+'</option>';}).join("")+'</select>')+
+   '<button type="button" class="primary" data-up="approve">Approve</button> <button type="button" class="danger" data-up="reject">Reject and delete</button>';
+  R.style.display="";R.scrollIntoView();
+  R.oninput=function(e){if(e.target.id)me.typed[e.target.id]=1;};
+  api("file?id="+encodeURIComponent(id)).then(function(r){return r.blob();}).then(function(b){
+    if(open!==me)return;
+    me.file=new File([b],l.file||"appointment",{type:l.type||b.type});blobUrl=URL.createObjectURL(me.file);
+    $("poUpPic").innerHTML=l.type==="application/pdf"?'<a href="'+blobUrl+'" target="_blank" rel="noopener">Open the PDF (Portable Document Format) file they sent</a>':'<img alt="What '+E(l.name)+' sent" src="'+blobUrl+'">';
+    $("poUpAi").textContent="Reading the date and time…";
+    return C.extractEvents(me.file).then(function(arr){
+      if(open!==me)return;
+      me.read=arr.filter(function(x){return x&&x.date;});
+      if(!me.read.length){$("poUpAi").textContent="No date was found. Type it in below.";return;}
+      $("poUpAi").textContent="Filled in from the picture. Check it before you approve.";
+      if(me.read.length>1){$("poUpPickF").style.display="";$("poUpPick").innerHTML=me.read.map(function(x,i){return '<option value="'+i+'">'+E((x.title||"Appointment")+" — "+x.date+" "+(x.time||""))+'</option>';}).join("");
+        $("poUpPick").onchange=function(){me.typed={};use(me.read[+this.value]);};}
+      use(me.read[0]);
+    }).catch(function(e){if(open===me)$("poUpAi").textContent="It could not be read automatically ("+e.message+"). Type it in below.";});
+  }).catch(function(e){if(open===me)$("poUpPic").textContent="The file could not be opened: "+e.message;});
+  function use(x){
+    var types=(C.data().settings||{}).eventTypes||[];
+    function put(id,v){if(!me.typed[id]&&$(id))$(id).value=v||"";}
+    put("poUpT",(x.title||"Appointment")+" ("+l.name+")");put("poUpD",/^\d{4}-\d{2}-\d{2}$/.test(x.date)?x.date:"");
+    put("poUpH",/^\d{1,2}:\d{2}$/.test(x.time||"")?("0"+x.time).slice(-5):"");put("poUpL",x.location);
+    if(types.indexOf(x.type)>=0)put("poUpY",x.type);
+  }
+}
+function done(id){return api("close",{id:id}).then(function(){closeReview();return refresh();});}
+function approve(btn){
+  if(!open)return;
+  var me=open,l=me.link,title=$("poUpT").value.trim(),date=$("poUpD").value,time=$("poUpH").value,phone=usPhone($("poUpP").value),remind=$("poUpM").value;
+  if(!title){C.toast("Type a title.","bad");$("poUpT").focus();return;}
+  if(!date){C.toast("Pick a date.","bad");$("poUpD").focus();return;}
+  if(!phone){C.toast("Enter a U.S., American Samoa or Samoa (+685) phone number.","bad");$("poUpP").focus();return;}
+  var at=new Date(date+"T"+(time||"09:00")).getTime()-(+remind)*60000;
+  if(at<Date.now()&&!confirm("The time for that reminder call has already passed, so no call will be made. Add it to your calendar anyway?"))return;
+  if(rd("po_calls_v1").on==="off"&&!confirm("Automatic reminder calls are switched off, so no call will be made until you switch them on. Approve anyway?"))return;
+  btn.disabled=true;
+  var D=C.data();
+  if(!D.events.some(function(x){return x.linkId===l.id;})){
+    D.events.push({id:Date.now().toString(36)+Math.random().toString(36).slice(2,8),created:Date.now(),title:title,type:$("poUpY").value,date:date,time:time,endTime:"",allDay:!time,
+      location:$("poUpL").value.trim(),repeat:"none",until:"",notes:"From the upload link. Reminder call to "+l.name+" at "+phone+".",remind:remind,status:"Scheduled",
+      emailMe:false,emailOthers:false,people:[],extra:"",callPeople:[],callNumbers:{},linkCall:{name:l.name,phone:phone},linkId:l.id,fromFile:l.file});
+    C.save();C.refresh();
+    var tab=document.querySelector("#menu button.on");if(tab)tab.click();
+  }
+  Promise.resolve(me.file?C.libSave([me.file]):0).then(function(){return done(l.id);})
+    .then(function(){C.toast("Added to your calendar. The reminder call goes to "+l.name+".","good");})
+    .catch(function(e){btn.disabled=false;C.toast("Added to your calendar, but the link list did not update: "+e.message,"bad",8000);});
+}
+box.addEventListener("click",function(e){
+  var b=e.target.closest("button[data-up]");if(!b)return;
+  var what=b.getAttribute("data-up"),id=b.getAttribute("data-id");
+  if(what==="close"){box.classList.remove("on");closeReview();}
+  else if(what==="send")send(b);
+  else if(what==="review")review(id);
+  else if(what==="approve")approve(b);
+  else if(what==="reject"){if(open&&confirm("Delete what "+open.link.name+" sent? The link stays expired."))done(open.link.id).catch(function(x){C.toast(x.message,"bad");});}
+  else if(what==="cancel"){if(confirm("Cancel this link? It will stop working."))done(id).catch(function(x){C.toast(x.message,"bad");});}
+});
+/* ---------- on the Contacts list: a button, and the name or email can be clicked ---------- */
+function decorate(){
+  Array.prototype.forEach.call(document.querySelectorAll("#ctList .it"),function(row){
+    if(row.getAttribute("data-poup"))return;row.setAttribute("data-poup","1");
+    var tick=row.querySelector("[data-csel]"),c=tick&&byId(tick.getAttribute("data-csel")),act=row.querySelector(".mact");
+    if(!c||!act||!mails(c).length)return;
+    var b=document.createElement("button");b.type="button";b.className="ghost sm";b.setAttribute("data-upsend",c.id);b.textContent="📤 Send upload link";
+    act.insertBefore(b,act.querySelector("[data-cdel]"));
+    var name=row.querySelector(".tt");name.setAttribute("data-upsend",c.id);name.title="Send an upload link";
+    var note=row.querySelector(".note"),t=note&&note.firstChild;
+    if(c.email&&t&&t.nodeType===3&&t.nodeValue.indexOf(c.email)===0){
+      t.splitText(c.email.length);var s=document.createElement("span");s.className="poUpEmail";s.title="Send an upload link";s.setAttribute("data-upsend",c.id);s.setAttribute("data-mail",c.email);
+      note.insertBefore(s,t);s.appendChild(t);
+    }
+  });
+}
+$("ctList").addEventListener("click",function(e){var t=e.target.closest("[data-upsend]");if(t)show(t.getAttribute("data-upsend"),t.getAttribute("data-mail"));});
+new MutationObserver(decorate).observe($("ctList"),{childList:true});decorate();
+addButton();setTimeout(addButton,800);
+setTimeout(function(){refresh();},2500);
+setInterval(function(){if(!document.hidden)refresh();},60000);
+})();
+</script>
 </body>
 </html>
