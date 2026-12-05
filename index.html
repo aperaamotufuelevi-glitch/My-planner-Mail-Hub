@@ -863,7 +863,7 @@ function evEdit(id){
   $("evRemind").value=String(ev.remind==null?"-1":ev.remind);$("evStatus").value=ev.status||"Scheduled";
   $("evEmailMe").checked=!!ev.emailMe;$("evEmailOthers").checked=!!ev.emailOthers;$("evPickWrap").style.display=ev.emailOthers?"":"none";
   (ev.people||[]).forEach(function(p){evSel.add(p);});$("evExtra").value=ev.extra||"";
-  if(window.poCall)window.poCall.set(ev.callPeople);
+  if(window.poCall)window.poCall.set(ev.callPeople,ev.callNumbers);
   if(evPk)evPk.draw();
   $("evFormTitle").textContent="Edit: "+ev.title;$("evCancel").style.display="";$("evSave").textContent="Save changes";
   $("evTitle").focus();
@@ -872,7 +872,7 @@ function evFromForm(){
   return {title:$("evTitle").value.trim(),type:$("evType").value,date:$("evDate").value,time:$("evAllDay").checked?"":$("evTime").value,
     endTime:$("evAllDay").checked?"":$("evEnd").value,allDay:$("evAllDay").checked,location:$("evLoc").value.trim(),repeat:$("evRepeat").value,
     until:$("evRepeat").value==="none"?"":$("evUntil").value,notes:$("evNotes").value.trim(),remind:$("evRemind").value,status:$("evStatus").value,
-    emailMe:$("evEmailMe").checked,emailOthers:$("evEmailOthers").checked,people:Array.from(evSel),extra:$("evExtra").value.trim(),callPeople:window.poCall?window.poCall.get():[]};
+    emailMe:$("evEmailMe").checked,emailOthers:$("evEmailOthers").checked,people:Array.from(evSel),extra:$("evExtra").value.trim(),callPeople:window.poCall?window.poCall.get():[],callNumbers:window.poCall&&window.poCall.numbers?window.poCall.numbers():{}};
 }
 $("evEmailOthers").onchange=function(){$("evPickWrap").style.display=this.checked?"":"none";};
 $("evAllDay").onchange=function(){$("evTime").disabled=$("evEnd").disabled=this.checked;};
@@ -2959,7 +2959,7 @@ draw();
    Saved on the event as callPeople; the hub server calls only the people ticked here. */
 (function(){"use strict";
 var C=window.poCore,mark=document.getElementById("evEmailMe");if(!C||!mark)return;
-var sel=new Set(),box=document.createElement("div"),anchor=mark.closest("label");
+var sel=new Set(),nums={},box=document.createElement("div"),anchor=mark.closest("label");
 box.className="field";box.id="poCallBox";
 box.innerHTML='<label class="l">Also call these people (reminder call)</label><div id="poCallList" style="max-height:160px;overflow:auto;border:1px solid var(--line);border-radius:6px;padding:6px 10px"></div><div class="note">Calls follow \u201cRemind me\u201d. No email is sent.</div>';
 anchor.parentNode.insertBefore(box,anchor);
@@ -2971,13 +2971,28 @@ function draw(){
   all.forEach(function(c){
     var l=document.createElement("label");l.className="check";
     var i=document.createElement("input");i.type="checkbox";i.value=c.id;i.checked=sel.has(c.id);
-    var t=document.createElement("span");t.textContent=c.name+" \u00b7 "+(String(c.phone||"").trim()||"no phone number");
-    l.appendChild(i);l.appendChild(t);list.appendChild(l);
+    var t=document.createElement("span"),other=others(c);
+    t.textContent=c.name+(other.length?"":" \u00b7 "+(String(c.phone||"").trim()||"no phone number"));
+    l.appendChild(i);l.appendChild(t);
+    if(other.length){   /* more than one number: choose which one rings */
+      var d=document.createElement("select");d.setAttribute("data-num",c.id);d.setAttribute("aria-label","Number to call for "+c.name);d.style.cssText="width:auto;max-width:100%;margin-left:6px";
+      [{label:"Main",value:c.phone}].concat(other).forEach(function(x){var o=document.createElement("option");o.value=x.value;o.textContent=x.label+": "+x.value;o.selected=nums[c.id]===x.value;d.appendChild(o);});
+      l.appendChild(d);
+    }
+    list.appendChild(l);
   });
 }
-list.addEventListener("change",function(e){if(e.target.checked)sel.add(e.target.value);else sel["delete"](e.target.value);});
+function others(c){return (c.morePhones||[]).filter(function(x){return x&&String(x.value||"").trim();});}
+function pickNumber(id,v){var c=(C.data().contacts||[]).filter(function(x){return x.id===id;})[0];if(c&&v&&v!==c.phone)nums[id]=v;else delete nums[id];}
+list.addEventListener("change",function(e){
+  var n=e.target.getAttribute("data-num");
+  if(n){pickNumber(n,e.target.value);return;}
+  if(e.target.checked)sel.add(e.target.value);else sel["delete"](e.target.value);
+});
 new MutationObserver(function(){if(document.getElementById("v-reminders").classList.contains("on"))draw();}).observe(document.getElementById("v-reminders"),{attributes:true,attributeFilter:["class"]});
-window.poCall={set:function(ids){sel=new Set(ids||[]);draw();},get:function(){return Array.from(sel);}};
+window.poCall={set:function(ids,numbers){sel=new Set(ids||[]);nums=Object.assign({},numbers||{});draw();},get:function(){return Array.from(sel);},
+  numbers:function(){var o={};sel.forEach(function(id){if(nums[id])o[id]=nums[id];});return o;},
+  choose:function(id,number){sel.add(id);pickNumber(id,number);draw();}};
 draw();
 })();
 </script>
@@ -3160,7 +3175,7 @@ window.poContact={set:set,apply:apply,show:show,text:text,list:clean};
 var C=window.poCore,anchor=document.getElementById("poCallBox");
 if(!C||!anchor)return;
 var box=document.createElement("div");box.className="field";box.id="poFind";
-box.innerHTML='<label class="l" for="poFindIn">Find a person</label><input type="text" id="poFindIn" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="poFindList" placeholder="Name, phone, email or address"><div id="poFindList" role="listbox" style="display:none;max-height:220px;overflow:auto;border:1px solid var(--line);border-radius:6px;margin-top:4px"></div><div class="note" id="poFindMsg"></div>';
+box.innerHTML='<label class="l" for="poFindIn">Find a person</label><input type="text" id="poFindIn" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="poFindList" placeholder="Name, phone, email or address"><div id="poFindList" role="listbox" style="display:none"></div><div class="note" id="poFindMsg"></div>';
 anchor.parentNode.insertBefore(box,anchor);
 var $=function(id){return document.getElementById(id);},input=$("poFindIn"),list=$("poFindList"),found=[],at=0;
 function vals(l){return (l||[]).map(function(x){return x&&x.value;}).filter(Boolean);}
@@ -3177,16 +3192,33 @@ function search(q){
   }).sort(function(a,b){return String(a.name).localeCompare(String(b.name));}).slice(0,30);
 }
 function close(){list.style.display="none";input.setAttribute("aria-expanded","false");}
-function mark(){Array.prototype.forEach.call(list.children,function(r,i){r.style.background=i===at?"rgba(100,130,170,.18)":"";r.setAttribute("aria-selected",i===at?"true":"false");});if(list.children[at])list.children[at].scrollIntoView({block:"nearest"});}
+function items(){return list.querySelectorAll("button[data-i]");}
+function mark(){Array.prototype.forEach.call(items(),function(r,i){r.classList.toggle("at",i===at);});if(items()[at])items()[at].scrollIntoView({block:"nearest"});}
+function details(c){
+  var o=[];
+  if(c.phone)o.push({k:"phone",label:"Main phone",v:c.phone});
+  (c.morePhones||[]).forEach(function(x){if(x.value)o.push({k:"phone",label:x.label+" phone",v:x.value});});
+  if(c.email)o.push({k:"email",label:"Main email",v:c.email});
+  (c.moreEmails||[]).forEach(function(x){if(x.value)o.push({k:"email",label:x.label+" email",v:x.value});});
+  if(c.homeAddr)o.push({k:"addr",label:"Home address",v:c.homeAddr});
+  if(c.addr)o.push({k:"addr",label:"Mailing address",v:c.addr});
+  return o;
+}
+var WHAT={phone:"Call this number",email:"Email this address",addr:"Use as Location",all:"Use main details"};
 function draw(){
-  found=search(input.value);at=0;list.textContent="";
+  var people=search(input.value);found=[];at=0;list.textContent="";
   if(!input.value.trim()){close();return;}
-  if(!found.length){var n=document.createElement("div");n.className="note";n.style.padding="8px 10px";n.textContent="No contact matches.";list.appendChild(n);}
-  found.forEach(function(c,i){
-    var r=document.createElement("div");r.setAttribute("role","option");r.dataset.i=i;r.style.cssText="padding:8px 10px;cursor:pointer;border-bottom:1px solid var(--line)";
-    var b=document.createElement("b");b.textContent=c.name;r.appendChild(b);
-    [phones(c).join(" · "),mails(c).join(" · "),String(c.homeAddr||c.addr||"").replace(/\n+/g,", ")].filter(Boolean).forEach(function(t){var x=document.createElement("div");x.className="note";x.textContent=t;r.appendChild(x);});
-    list.appendChild(r);
+  if(!people.length){var n=document.createElement("div");n.className="note";n.style.padding="8px 10px";n.textContent="No contact matches.";list.appendChild(n);}
+  function button(cls,c,d){
+    var b=document.createElement("button");b.type="button";b.className=cls;b.dataset.i=found.length;b.setAttribute("role","option");
+    var parts=d.k==="all"?[["rmName",c.name],["rmDo",WHAT.all]]:[["rmTag",d.label],["rmVal",String(d.v).replace(/\s*\n+\s*/g,", ")],["rmDo",WHAT[d.k]]];
+    parts.forEach(function(p){var x=document.createElement("span");x.className=p[0];x.textContent=p[1];b.appendChild(x);});
+    found.push({c:c,d:d});return b;
+  }
+  people.forEach(function(c){
+    var g=document.createElement("div");g.className="rmPerson";g.appendChild(button("rmHead",c,{k:"all"}));
+    details(c).forEach(function(d){g.appendChild(button("rmItem rm-"+d.k,c,d));});
+    list.appendChild(g);
   });
   list.style.display="";input.setAttribute("aria-expanded","true");if(found.length)mark();
 }
@@ -3201,16 +3233,27 @@ function tickEmail(c){
   if(!i.checked)i.click();
   return true;
 }
-function pick(c){
-  var done=[],not=[];
-  if(String(c.phone||"").trim()&&window.poCall){var ids=window.poCall.get();if(ids.indexOf(c.id)<0)window.poCall.set(ids.concat(c.id));done.push("added to reminder call ("+c.phone+")");}else not.push("no main phone number, so no call");
-  if(String(c.email||"").trim()&&tickEmail(c))done.push("ticked for email ("+c.email+")");else not.push("no main email, so no email");
-  var loc=$("evLoc");
-  if(!String(c.homeAddr||"").trim())not.push("no home address saved");
-  else if(loc.value.trim())not.push("Location already has text, left as it is");
-  else{loc.value=String(c.homeAddr).trim().replace(/\s*\n+\s*/g,", ");done.push("home address put in Location");}
+function otherEmail(v){
+  var others=$("evEmailOthers"),x=$("evExtra");
+  if(!others.checked){others.checked=true;others.dispatchEvent(new Event("change"));}
+  var have=x.value.split(/[,;\s]+/).filter(Boolean);
+  if(!have.some(function(e){return e.toLowerCase()===v.toLowerCase();}))x.value=have.concat(v).join(", ");
+}
+function setLoc(v){$("evLoc").value=String(v).trim().replace(/\s*\n+\s*/g,", ");}
+function pick(f){
+  var c=f.c,d=f.d,done=[],not=[];
+  if(d.k==="phone"){window.poCall.choose(c.id,d.v);done.push("reminder call will ring "+d.label.toLowerCase()+" "+d.v);}
+  else if(d.k==="email"){if(d.v===c.email&&tickEmail(c))done.push("ticked for email at "+d.v);else{otherEmail(d.v);done.push(d.v+" added to Other email addresses");}}
+  else if(d.k==="addr"){setLoc(d.v);done.push(d.label.toLowerCase()+" put in Location");}
+  else{
+    if(String(c.phone||"").trim()&&window.poCall){window.poCall.choose(c.id,c.phone);done.push("added to reminder call ("+c.phone+")");}else not.push("no main phone number, so no call");
+    if(String(c.email||"").trim()&&tickEmail(c))done.push("ticked for email ("+c.email+")");else not.push("no main email, so no email");
+    if(!String(c.homeAddr||"").trim())not.push("no home address saved");
+    else if($("evLoc").value.trim())not.push("Location already has text, left as it is");
+    else{setLoc(c.homeAddr);done.push("home address put in Location");}
+  }
   $("poFindMsg").textContent=c.name+": "+done.concat(not).join("; ")+".";
-  input.value="";close();
+  if(d.k==="all"){input.value="";close();}   /* after one detail the list stays open for the next */
 }
 input.addEventListener("input",function(){$("poFindMsg").textContent="";draw();});
 input.addEventListener("keydown",function(e){
@@ -3220,12 +3263,96 @@ input.addEventListener("keydown",function(e){
   else if(e.key==="Enter"){e.preventDefault();pick(found[at]);}
 });
 list.addEventListener("mousedown",function(e){e.preventDefault();});
-list.addEventListener("click",function(e){var r=e.target.closest("[data-i]");if(r)pick(found[+r.dataset.i]);});
+list.addEventListener("click",function(e){var r=e.target.closest("[data-i]");if(r){at=+r.dataset.i;pick(found[at]);mark();}});
 input.addEventListener("blur",close);
+input.addEventListener("focus",function(){if(input.value.trim())draw();});
 /* start empty whenever the form is cleared or another event is opened */
 function reset(){input.value="";$("poFindMsg").textContent="";close();}
 ["evSave","evCancel"].forEach(function(i){$(i).addEventListener("click",function(){setTimeout(function(){if(!$("evTitle").value)reset();},0);});});
 $("evList").addEventListener("click",reset);
+})();
+</script>
+<style>/* (added Dec 4, 2026) Reminders & Appointments: full-width coloured layout. Only this screen. */
+#v-reminders .twocol{display:block}
+#v-reminders .rmHero{background:linear-gradient(120deg,#0E253D,#1B3F8B 55%,#0F7C80);border-bottom:4px solid #E3B23C;border-radius:14px;color:#fff;padding:18px 22px;margin-bottom:16px;display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between}
+#v-reminders .rmHero h1.pt{color:#fff;margin:0}
+#v-reminders .rmHero .sub{color:#DCE8F7;margin:4px 0 0}
+#v-reminders .rmHero button{background:#fff;color:#14324F;border:0;border-bottom:3px solid #E3B23C;border-radius:8px;padding:10px 16px;font-weight:700;cursor:pointer;margin-left:8px}
+#v-reminders .rmForm{background:transparent;border:0;box-shadow:none;padding:0}
+#v-reminders .rmForm>h3{color:#14324F;font-size:19px;border-left:5px solid #E3B23C;padding-left:10px;margin:0 0 12px}
+#v-reminders .rmGrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;align-items:start}
+#v-reminders .rmCol{display:flex;flex-direction:column;gap:16px;min-width:0}
+@media (max-width:1000px){#v-reminders .rmGrid{grid-template-columns:1fr}}
+#v-reminders .rmSec{--c:#1F6FB2;--t:#F2F7FD;background:#fff;border:1px solid var(--line);border-radius:12px;box-shadow:0 3px 12px rgba(14,37,61,.08);overflow:visible}
+#v-reminders .rmSec>h4{margin:0;background:var(--c);color:#fff;padding:10px 16px;border-radius:11px 11px 0 0;font-size:14px;letter-spacing:.04em;text-transform:uppercase}
+#v-reminders .rmBody{padding:14px 16px;background:var(--t);border-radius:0 0 11px 11px}
+#v-reminders .rmSec label.l{color:var(--c)}
+#v-reminders .rmSec input:focus,#v-reminders .rmSec select:focus,#v-reminders .rmSec textarea:focus{outline:2px solid var(--c);border-color:var(--c)}
+#v-reminders .rmWhen{--c:#0F7C80;--t:#F0F9F9}
+#v-reminders .rmWho{--c:#5B3F99;--t:#F6F3FC}
+#v-reminders .rmCall{--c:#8A6000;--t:#FDF8EA}
+#v-reminders .rmMail{--c:#A12F5B;--t:#FCF1F5}
+#v-reminders #poCallList{background:#fff;max-height:220px!important}
+#v-reminders .rmActions{position:sticky;bottom:0;z-index:5;margin-top:16px;background:#14324F;border-top:4px solid #E3B23C;border-radius:12px;padding:12px 16px;display:flex;flex-wrap:wrap;gap:10px}
+#v-reminders .rmActions button{border-radius:8px;padding:11px 22px;font-weight:700}
+#v-reminders .rmActions #evSave{background:#E3B23C;border-color:#E3B23C;color:#14243A}
+#v-reminders .rmActions .ghost{background:#fff;color:#14324F}
+#poFindList{max-height:360px;overflow:auto;background:#fff;border:2px solid #5B3F99;border-radius:10px;margin-top:6px;box-shadow:0 10px 24px rgba(40,20,80,.18)}
+#poFindList button{display:flex;gap:10px;align-items:center;width:100%;text-align:left;border:0;border-radius:0;background:#fff;padding:8px 12px;cursor:pointer;font:inherit;color:var(--ink)}
+#poFindList .rmPerson{border-bottom:3px solid #E7E0F5}
+#poFindList button.rmHead{background:#EFEAF9;font-weight:700;justify-content:space-between}
+#poFindList .rmTag{flex:0 0 128px;font-size:11.5px;font-weight:700;text-transform:uppercase;border-radius:20px;padding:3px 8px;text-align:center;background:#E5EFFA;color:#16508A}
+#poFindList .rm-email .rmTag{background:#FBE6EE;color:#8F2650}
+#poFindList .rm-addr .rmTag{background:#E3F3E7;color:#1B6B30}
+#poFindList .rmVal{flex:1;min-width:0;overflow-wrap:anywhere;font-weight:600}
+#poFindList .rmDo{font-size:12px;color:#5B3F99;white-space:nowrap;margin-left:auto}
+#poFindList button:hover,#poFindList button.at{background:#FFF4D1}
+@media (max-width:600px){#poFindList button.rmItem{flex-wrap:wrap}}
+#v-reminders .rmOv{display:none;position:fixed;inset:0;z-index:80;background:rgba(10,20,35,.55);padding:24px 12px;overflow:auto}
+#v-reminders .rmOv.on{display:block}
+#v-reminders .rmOv .card{max-width:1000px;margin:0 auto;border-top:5px solid #E3B23C}
+#v-reminders .rmClose{display:block;margin:0 auto 8px;max-width:1000px;width:100%;text-align:right}
+#v-reminders .rmClose button{background:#fff;border:0;border-radius:8px;padding:9px 16px;font-weight:700;cursor:pointer}
+</style>
+<script>/* (added Dec 4, 2026) Rearranges the Reminders screen. The same boxes and buttons are moved, not rebuilt. */
+(function(){"use strict";
+var view=document.getElementById("v-reminders"),$=function(id){return document.getElementById(id);};
+if(!view||!$("evTitle"))return;
+function el(tag,cls,text){var e=document.createElement(tag);if(cls)e.className=cls;if(text)e.textContent=text;return e;}
+var two=view.querySelector(".twocol"),form=$("evTitle").closest(".card"),listCard=$("evList").closest(".card"),bulkCard=$("bulkTbl").closest(".card");
+form.classList.add("rmForm");
+var hero=el("div","rmHero"),words=el("div"),btns=el("div");
+words.appendChild(view.querySelector("h1.pt"));words.appendChild(view.querySelector(".sub"));
+hero.appendChild(words);hero.appendChild(btns);view.insertBefore(hero,two);
+var field=function(id){return $(id).closest(".field");},check=function(id){return $(id).closest("label");};
+function section(cls,title,nodes){var s=el("div","rmSec "+cls),b=el("div","rmBody");s.appendChild(el("h4","",title));nodes.forEach(function(n){if(n)b.appendChild(n);});s.appendChild(b);return s;}
+function row(ids){var r=el("div","row");ids.forEach(function(i){r.appendChild(field(i));});return r;}
+var grid=el("div","rmGrid"),left=el("div","rmCol"),right=el("div","rmCol"),actions=$("evSave").closest(".btns");
+var oldRows=Array.prototype.slice.call(form.querySelectorAll(".row"));
+left.appendChild(section("rmWhat","What",[row(["evTitle","evType"]),field("evNotes")]));
+left.appendChild(section("rmWhen","When",[row(["evDate","evTime","evEnd"]),check("evAllDay"),row(["evRepeat","evUntil"])]));
+left.appendChild(section("rmCall","Reminder",[row(["evRemind","evStatus"])]));
+right.appendChild(section("rmWho","People and place",[$("poFind"),field("evLoc")]));
+right.appendChild(section("rmCall","Reminder calls",[$("poCallBox")]));
+right.appendChild(section("rmMail","Email reminders",[check("evEmailMe"),check("evEmailOthers"),$("evPickWrap")]));
+grid.appendChild(left);grid.appendChild(right);form.appendChild(grid);
+oldRows.forEach(function(r){if(!r.children.length)r.remove();});
+actions.classList.add("rmActions");actions.removeAttribute("style");form.appendChild(actions);
+/* the two cards that left the screen open from buttons */
+function overlay(id,card,label){
+  var o=el("div","rmOv"),c=el("div","rmClose"),x=el("button","","✕ Close");o.id=id;x.type="button";c.appendChild(x);o.appendChild(c);o.appendChild(card);view.appendChild(o);
+  var b=el("button","",label);b.type="button";b.id=id+"Btn";btns.appendChild(b);
+  b.addEventListener("click",function(){o.classList.add("on");});
+  x.addEventListener("click",function(){o.classList.remove("on");});
+  o.addEventListener("click",function(e){if(e.target===o)o.classList.remove("on");});
+  return o;
+}
+var mine=overlay("rmMine",listCard,"📋 My events"),many=overlay("rmMany",bulkCard,"➕ Add several");
+function closeAll(){mine.classList.remove("on");many.classList.remove("on");}
+$("evList").addEventListener("click",function(e){if(e.target.closest("[data-evedit],[data-evmail]"))closeAll();});
+document.addEventListener("keydown",function(e){if(e.key==="Escape")closeAll();});
+new MutationObserver(function(){if(!view.classList.contains("on"))closeAll();}).observe(view,{attributes:true,attributeFilter:["class"]});
+[two].forEach(function(t){Array.prototype.slice.call(t.children).forEach(function(c){if(!c.children.length)c.remove();});});
 })();
 </script>
 </body>
