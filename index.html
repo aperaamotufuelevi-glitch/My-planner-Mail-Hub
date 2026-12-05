@@ -3986,5 +3986,86 @@ new MutationObserver(decorate).observe($("ctList"),{childList:true});decorate();
 addButton();setTimeout(addButton,800);
 })();
 </script>
+<style>/* (added Dec 5, 2026) MASTER DELETE */
+#poWipe{margin-top:16px;border:2px solid #C0392B}
+#poWipe h3{color:#991B1B}
+#poWipeBox{display:none;margin-top:10px}
+#poWipeBox.on{display:block}
+#poWipeBox li{margin:2px 0}
+#poWipeWord{max-width:220px}
+</style>
+<script>/* (added Dec 5, 2026) MASTER DELETE (owner's request): one button in Settings that erases everything saved in the tool's parts:
+   calendar, reminders, rides, Do List, contacts, sent emails, AI chat, My Files and upload links. Settings and keys are kept.
+   The word DELETE must be typed. There is no backup step (the owner's choice). Separate piece. */
+(function(){
+var view=document.getElementById("v-settings"),C=window.poCore;
+if(!C||!view)return;
+var card=document.createElement("div");card.className="card";card.id="poWipe";
+card.innerHTML='<h3>Master Delete</h3><div class="note">Erases your saved records. Your settings and keys are kept. This cannot be undone from the tool.</div>'+
+ '<button type="button" class="danger" id="poWipeOpen" style="margin-top:8px">🗑 Master Delete</button>'+
+ '<div id="poWipeBox"><div id="poWipeList"></div>'+
+ '<label class="l" for="poWipeWord" style="margin-top:10px">Type DELETE to confirm</label><input type="text" id="poWipeWord" autocomplete="off" autocapitalize="characters">'+
+ '<div style="margin-top:8px"><button type="button" class="danger" id="poWipeGo" disabled>Delete everything</button> <button type="button" class="ghost" id="poWipeNo">Cancel</button></div></div>';
+view.appendChild(card);
+var $=function(id){return document.getElementById(id);},busy=false;
+function rd(k){try{return JSON.parse(localStorage.getItem(k))||{};}catch(e){return {};}}
+function store(db,mode,fn){   /* one of the tool's two file stores */
+  return new Promise(function(ok,no){
+    var q=indexedDB.open(db,1);
+    q.onupgradeneeded=function(){q.result.createObjectStore("files",{keyPath:"id"});};
+    q.onerror=function(){no(q.error);};
+    q.onsuccess=function(){var d=q.result,tx=d.transaction("files",mode),r=fn(tx.objectStore("files"));
+      tx.oncomplete=function(){d.close();ok(r&&r.result);};tx.onerror=tx.onabort=function(){d.close();no(tx.error);};};
+  });
+}
+function count(db){return store(db,"readonly",function(s){return s.count();}).catch(function(){return 0;});}
+function server(){   /* the same server sign-in the sync already uses on this device */
+  var sec=rd("myCloudHub.secrets"),own=rd("myCloudSync.v1"),hub=rd("myCloudHub.v1").settings||{};
+  var url=own.url||location.origin,pw=own.pw||sec.serverPassword||hub.serverPassword;
+  if(!own.url&&hub.serverUrl&&!/\/apps\//.test(location.pathname))url=hub.serverUrl;
+  return pw&&/^https?:/.test(url)?{url:url.replace(/\/+$/,""),pw:pw}:null;
+}
+function links(path,body){
+  var c=server();
+  return fetch(c.url+"/api/uplinks/"+path,{method:body?"POST":"GET",headers:{"Authorization":"Bearer "+c.pw,"Content-Type":"application/json"},body:body?JSON.stringify(body):undefined,cache:"no-store"})
+    .then(function(r){if(!r.ok)throw new Error("Server error "+r.status);return r.json();});
+}
+function close(){$("poWipeBox").classList.remove("on");$("poWipeWord").value="";$("poWipeGo").disabled=true;}
+$("poWipeOpen").onclick=function(){
+  var D=C.data(),R=rd("po_rides_v1");
+  Promise.all([count("ppm_files"),count("po_ride_files")]).then(function(f){
+    var files=f[0]+f[1],n=function(a){return (a||[]).length;};
+    $("poWipeList").innerHTML='<b>This will be deleted:</b><ul>'+
+      '<li>'+n(D.events)+' calendar events and reminders</li><li>'+n(D.tasks)+' Do List tasks</li><li>'+n(D.contacts)+' contacts</li>'+
+      '<li>'+n(R.rides)+' rides, '+n(R.appts)+' ride appointments and their history</li><li>'+n(D.sent)+' sent emails and '+n(D.chat)+' AI chat messages</li>'+
+      '<li>'+files+' saved files (My Files and ride files)</li><li>All upload links and anything waiting for approval</li></ul>'+
+      (files>5?'<div class="note"><b>Note:</b> your server protects against deleting many files at once. With more than 5 files it may keep them, send you a security alert and bring them back.</div>':"")+
+      '<div class="note">Kept: Settings, keys, drop-down lists, anything shown from MyHealthChart, and copies already in your server’s backups.</div>';
+    $("poWipeBox").classList.add("on");$("poWipeWord").focus();
+  });
+};
+$("poWipeNo").onclick=close;
+$("poWipeWord").oninput=function(){$("poWipeGo").disabled=this.value.trim()!=="DELETE";};
+$("poWipeGo").onclick=function(){
+  if(busy||$("poWipeWord").value.trim()!=="DELETE")return;
+  busy=true;this.disabled=true;this.textContent="Deleting…";
+  var btn=this,linkProblem="";
+  /* 1. upload links on the server */
+  (server()?links("list").then(function(d){return (d.links||[]).reduce(function(p,l){return p.then(function(){return links("close",{id:l.id});});},Promise.resolve());}):Promise.reject(new Error("not signed in to your server")))
+  .catch(function(e){linkProblem=e.message;})
+  /* 2. files */
+  .then(function(){return store("ppm_files","readwrite",function(s){return s.clear();});})
+  .then(function(){return store("po_ride_files","readwrite",function(s){return s.clear();});})
+  /* 3. records */
+  .then(function(){
+    var D=C.data();["events","tasks","contacts","sent","chat"].forEach(function(k){if(D[k])D[k].length=0;});D.notified={};C.save();
+    if(localStorage.getItem("po_rides_v1")){var R=rd("po_rides_v1");R.rides=[];R.appts=[];R.history=[];localStorage.setItem("po_rides_v1",JSON.stringify(R));}
+    C.toast(linkProblem?"Deleted, except the upload links ("+linkProblem+"). Cancel those in the Email Link tab.":"Everything was deleted.",linkProblem?"bad":"good",6000);
+    setTimeout(function(){location.reload();},linkProblem?6000:2500);
+  })
+  .catch(function(e){busy=false;btn.textContent="Delete everything";btn.disabled=false;C.toast("Not everything was deleted: "+e.message,"bad",9000);});
+};
+})();
+</script>
 </body>
 </html>
