@@ -1012,23 +1012,25 @@ var ctEditId=null,ctSel=new Set();
 function ctClear(){
   ctEditId=null;["ctName","ctEmail","ctPhone","ctAddr","ctBday","ctNotes"].forEach(function(i){$(i).value="";});
   $("ctTitle").value="";$("ctGroup").innerHTML=optList(D.settings.groups,D.settings.groups[0]);
+  if(window.poContact)window.poContact.set(null);
   $("ctFormTitle").textContent="Add a Contact";$("ctCancel").style.display="none";$("ctSave").textContent="Save contact";
 }
 function renderContacts(){
   if(!ctEditId)$("ctGroup").innerHTML=optList(D.settings.groups,$("ctGroup").value||D.settings.groups[0]);
   $("ctFGroup").innerHTML=optList(D.settings.groups,$("ctFGroup").value,"All groups");
   var q=$("ctSearch").value.trim().toLowerCase(),g=$("ctFGroup").value;
-  var arr=D.contacts.filter(function(c){return (!g||c.group===g)&&(!q||(c.name+" "+(c.email||"")+" "+(c.phone||"")+" "+(c.notes||"")).toLowerCase().indexOf(q)>=0);})
+  var arr=D.contacts.filter(function(c){return (!g||c.group===g)&&(!q||(c.name+" "+(c.email||"")+" "+(c.phone||"")+" "+(c.notes||"")+(window.poContact?window.poContact.text(c):"")).toLowerCase().indexOf(q)>=0);})
     .sort(function(a,b){return a.name.localeCompare(b.name);});
   $("ctCount").textContent=D.contacts.length+" contact(s) · "+ctSel.size+" selected";
   if(!arr.length){$("ctList").innerHTML='<div class="empty">'+(D.contacts.length?"No contacts match.":"No contacts yet.")+'</div>';return;}
   $("ctList").innerHTML=arr.map(function(c){
-    return '<div class="it"><input type="checkbox" style="width:auto;margin-top:4px" data-csel="'+c.id+'"'+(ctSel.has(c.id)?" checked":"")+(c.email?"":" disabled title=\"No email saved\"")+'><div class="bd"><div class="tt">'+esc((c.title?c.title+" ":"")+c.name)+(c.group?' <span class="pill">'+esc(c.group)+'</span>':"")+'</div><div class="note">'+(c.email?esc(c.email):"<i>no email</i>")+(c.phone?" · "+esc(c.phone):"")+(c.bday?" · Birthday "+esc(parse(c.bday).toLocaleDateString(undefined,{month:"long",day:"numeric"})):"")+'</div>'+(c.addr?'<div class="note" style="white-space:pre-line">'+esc(c.addr)+'</div>':"")+'<div class="mact"><button class="ghost sm" data-cedit="'+c.id+'">Edit</button>'+(c.email?'<button class="ghost sm" data-cmail="'+c.id+'">Email</button>':"")+'<button class="ghost sm" data-cshare="'+c.id+'">&#9993; Send details</button><button class="danger sm" data-cdel="'+c.id+'">Delete</button></div></div></div>';
+    return '<div class="it"><input type="checkbox" style="width:auto;margin-top:4px" data-csel="'+c.id+'"'+(ctSel.has(c.id)?" checked":"")+(c.email?"":" disabled title=\"No email saved\"")+'><div class="bd"><div class="tt">'+esc((c.title?c.title+" ":"")+c.name)+(c.group?' <span class="pill">'+esc(c.group)+'</span>':"")+'</div><div class="note">'+(c.email?esc(c.email):"<i>no email</i>")+(c.phone?" · "+esc(c.phone):"")+(c.bday?" · Birthday "+esc(parse(c.bday).toLocaleDateString(undefined,{month:"long",day:"numeric"})):"")+'</div>'+(c.addr?'<div class="note" style="white-space:pre-line">'+esc(c.addr)+'</div>':"")+(window.poContact?window.poContact.show(c):"")+'<div class="mact"><button class="ghost sm" data-cedit="'+c.id+'">Edit</button>'+(c.email?'<button class="ghost sm" data-cmail="'+c.id+'">Email</button>':"")+'<button class="ghost sm" data-cshare="'+c.id+'">&#9993; Send details</button><button class="danger sm" data-cdel="'+c.id+'">Delete</button></div></div></div>';
   }).join("");
 }
 $("ctSave").onclick=function(){
   var c={title:$("ctTitle").value,name:$("ctName").value.trim(),email:$("ctEmail").value.trim(),phone:$("ctPhone").value.trim(),group:$("ctGroup").value,addr:$("ctAddr").value.trim(),bday:$("ctBday").value,notes:$("ctNotes").value.trim()};
   if(!c.name){toast("Type a name.","bad");$("ctName").focus();return;}
+  if(window.poContact&&!window.poContact.apply(c))return;
   if(c.email&&!validEmail(c.email)){toast("That email address does not look right.","bad");$("ctEmail").focus();return;}
   if(c.email){var dup=D.contacts.filter(function(x){return x.id!==ctEditId&&(x.email||"").toLowerCase()===c.email.toLowerCase();})[0];if(dup&&!confirm(dup.name+" already has this email. Save anyway?"))return;}
   if(ctEditId){Object.assign(D.contacts.filter(function(x){return x.id===ctEditId;})[0],c);toast("Contact updated.","good");}
@@ -1042,7 +1044,7 @@ $("ctList").addEventListener("click",function(e){
   if(b.hasAttribute("data-cedit")){
     ctEditId=id;$("ctTitle").value=c.title||"";$("ctName").value=c.name;$("ctEmail").value=c.email||"";$("ctPhone").value=c.phone||"";
     $("ctGroup").innerHTML=optList(D.settings.groups.indexOf(c.group)<0&&c.group?D.settings.groups.concat([c.group]):D.settings.groups,c.group);
-    $("ctAddr").value=c.addr||"";$("ctBday").value=c.bday||"";$("ctNotes").value=c.notes||"";
+    $("ctAddr").value=c.addr||"";if(window.poContact)window.poContact.set(c);$("ctBday").value=c.bday||"";$("ctNotes").value=c.notes||"";
     $("ctFormTitle").textContent="Edit: "+c.name;$("ctCancel").style.display="";$("ctSave").textContent="Save changes";$("ctName").focus();window.scrollTo(0,0);
   }else if(b.hasAttribute("data-cmail")){composeFrom({people:[id]});}
   else if(b.hasAttribute("data-cshare")){composeFrom({subject:"Contact details: "+c.name,body:contactText(c)});}
@@ -2099,6 +2101,7 @@ load();getKey();libLoad();
 window.poCore={data:function(){return D;},save:save,sendEmail:sendEmail,toast:toast,
   editEvent:function(id){show("reminders");evEdit(id);},
   editTask:function(id){$("tdSearch").value="";$("tdFStatus").value="all";$("tdFCat").value="";tdEditId=id;show("todo");var r=document.querySelector('#tdBody tr[data-row="'+id+'"]');if(r)r.scrollIntoView({block:"center"});},
+  renderContacts:function(){renderContacts();},
   editContact:function(id){show("contacts");var b=document.querySelector('#ctList [data-cedit="'+id+'"]');if(b)b.click();}}; /* (added) used by the Rides section */
 $("hlBtn").onclick=hClick;$("hlBtn").onmouseenter=function(){if(hLink())hArm(true);};$("hlBtn").onmouseleave=function(){hArm(false);};
 $("hlOpen").onclick=hOpen;$("calHealth").onclick=hOpen;
@@ -2267,7 +2270,7 @@ checkReminders();setInterval(checkReminders,30000);
     contacts:function(){
       var D=data(),L=D.contacts.slice().sort(function(a,b){return (a.name||"").localeCompare(b.name||"");});
       return frame("Contacts",L.length+" contact"+(L.length===1?"":"s"),L.length?'<table class="t"><thead><tr><th style="width:20%">Name</th><th style="width:11%">Group</th><th style="width:13%">Phone</th><th style="width:20%">Email</th><th>Address</th><th style="width:11%">Birthday</th></tr></thead><tbody>'+
-        L.map(function(c){return '<tr><td><b>'+E(cname(c))+'</b>'+notes(c.notes)+'</td><td>'+E(c.group||"")+'</td><td class="nw">'+E(phone(c.phone))+'</td><td class="br">'+E(c.email||"")+'</td><td>'+E(c.addr||"").replace(/\n/g,"<br>")+'</td><td class="nw">'+E(c.bday?fD(c.bday):"")+'</td></tr>';}).join("")+'</tbody></table>':none("No contacts saved."));
+        L.map(function(c){return '<tr><td><b>'+E(cname(c))+'</b>'+notes(c.notes)+'</td><td>'+E(c.group||"")+'</td><td class="nw">'+E(phone(c.phone))+(c.morePhones||[]).map(function(x){return "<br>"+E(x.label+": "+phone(x.value));}).join("")+'</td><td class="br">'+E(c.email||"")+(c.moreEmails||[]).map(function(x){return "<br>"+E(x.value);}).join("")+'</td><td>'+E(c.addr||"").replace(/\n/g,"<br>")+(c.homeAddr?(c.addr?"<br>":"")+"Home: "+E(c.homeAddr).replace(/\n/g,"<br>"):"")+'</td><td class="nw">'+E(c.bday?fD(c.bday):"")+'</td></tr>';}).join("")+'</tbody></table>':none("No contacts saved."));
     },
     email:function(){
       var D=data(),subj=(($("emSubject")||{}).value||"").trim(),body=(($("emBody")||{}).value||"").trim(),to=[];
@@ -2997,6 +3000,157 @@ new MutationObserver(function(){
     row.appendChild(b);
   });
 }).observe(dlg,{childList:true,subtree:true});
+})();
+</script>
+<script>/* (added Dec 4, 2026) CONTACTS: every phone number and email, plus a home address.
+   phone and email stay the MAIN ones (calls and emails use them, as before). The others are kept in
+   morePhones / moreEmails ({label,value}), the home address in homeAddr. Import keeps everything and,
+   for someone already saved, only adds what is missing. */
+(function(){"use strict";
+var C=window.poCore,$=function(id){return document.getElementById(id);};
+if(!C||!$("ctPhone"))return;
+var LABELS=["Mobile","Home","Work","Other"],MAIL_LABELS=["Home","Work","Other"];
+function E(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];});}
+function clean(l){return (l||[]).filter(function(x){return x&&String(x.value||"").trim();}).map(function(x){return {label:x.label||"Other",value:String(x.value).trim()};});}
+function digits(v){return String(v||"").replace(/\D/g,"").slice(-10);}
+function okMail(v){return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);}
+/* ---------- form ---------- */
+function block(id,title,anchor){
+  var d=document.createElement("div");d.className="field";d.id=id;
+  d.innerHTML='<label class="l">'+title+'</label><div class="poRows"></div><button type="button" class="ghost sm" data-add>+ Add another</button>';
+  anchor.parentNode.insertBefore(d,anchor);return d;
+}
+var addrField=$("ctAddr").closest(".field");
+var ph=block("poPhones","Other phone numbers",addrField),em=block("poEmails","Other emails",addrField);
+var home=document.createElement("div");home.className="field";home.id="poHome";home.innerHTML='<label class="l">Home address</label><textarea id="ctHome" style="min-height:52px"></textarea>';
+addrField.parentNode.insertBefore(home,addrField);
+function addRow(box,x){
+  var isPh=box===ph,labels=(isPh?LABELS:MAIL_LABELS).slice();x=x||{label:labels[0],value:""};
+  if(x.label&&labels.indexOf(x.label)<0)labels.push(x.label);
+  var r=document.createElement("div");r.className="poRow";r.style.cssText="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px";
+  r.innerHTML='<select aria-label="Kind" style="width:auto">'+labels.map(function(l){return '<option'+(l===x.label?" selected":"")+'>'+E(l)+'</option>';}).join("")+'</select><input type="'+(isPh?"tel":"email")+'" aria-label="'+(isPh?"Phone number":"Email")+'" value="'+E(x.value)+'" style="flex:1 1 150px;width:auto"><button type="button" class="ghost sm" data-main>Make main</button><button type="button" class="ghost sm" data-x title="Remove">&times;</button>';
+  box.querySelector(".poRows").appendChild(r);
+}
+[ph,em].forEach(function(box){box.addEventListener("click",function(e){
+  var b=e.target.closest("button");if(!b)return;
+  if(b.hasAttribute("data-add")){addRow(box);return;}
+  var r=b.closest(".poRow");
+  if(b.hasAttribute("data-x"))r.remove();
+  else{var main=$(box===ph?"ctPhone":"ctEmail"),i=r.querySelector("input"),v=i.value;i.value=main.value;main.value=v;}
+});});
+function rows(box){return clean(Array.prototype.map.call(box.querySelectorAll(".poRow"),function(r){return {label:r.querySelector("select").value,value:r.querySelector("input").value};}));}
+function set(c){
+  ph.querySelector(".poRows").textContent="";em.querySelector(".poRows").textContent="";$("ctHome").value=c&&c.homeAddr||"";
+  if(!c)return;
+  clean(c.morePhones).forEach(function(x){addRow(ph,x);});clean(c.moreEmails).forEach(function(x){addRow(em,x);});
+}
+function apply(c){   /* adds the extra details to the contact being saved; false = something to fix first */
+  var p=rows(ph),m=rows(em);
+  if(m.some(function(x){return !okMail(x.value);})){C.toast("One of the other emails does not look right.","bad");return false;}
+  if(!c.phone&&p.length)c.phone=p.shift().value;
+  if(!c.email&&m.length)c.email=m.shift().value;
+  c.morePhones=p;c.moreEmails=m;c.homeAddr=$("ctHome").value.trim();return true;
+}
+function show(c){
+  var out=clean(c.morePhones).map(function(x){return '<div class="note">'+E(x.label)+' phone: '+E(x.value)+'</div>';}).concat(clean(c.moreEmails).map(function(x){return '<div class="note">'+E(x.label)+' email: '+E(x.value)+'</div>';}));
+  if(c.homeAddr)out.push('<div class="note" style="white-space:pre-line">Home: '+E(c.homeAddr)+'</div>');
+  return out.join("");
+}
+function text(c){return " "+clean(c.morePhones).concat(clean(c.moreEmails)).map(function(x){return x.value;}).join(" ")+" "+(c.homeAddr||"");}
+/* ---------- import ---------- */
+function blank(){return {name:"",phones:[],emails:[],home:"",addr:"",bday:"",notes:"",group:""};}
+function push(list,label,value){value=String(value||"").trim();if(!value)return;var isMail=value.indexOf("@")>=0,k=isMail?value.toLowerCase():digits(value);if(list.some(function(x){return (isMail?x.value.toLowerCase():digits(x.value))===k;}))return;list.push({label:label,value:value});}
+function unq(v){try{return decodeURIComponent(v.replace(/%/g,"%25").replace(/=([0-9A-F]{2})/gi,"%$1"));}catch(e){return v;}}
+function vcf(t){
+  var joined=[],qp=false;   /* put long (folded or quoted-printable) lines back together */
+  t.replace(/\r?\n[ \t]/g,"").split(/\r?\n/).forEach(function(l){
+    if(qp)joined[joined.length-1]=joined[joined.length-1].slice(0,-1)+l;else joined.push(l);
+    var last=joined[joined.length-1];qp=/QUOTED-PRINTABLE/i.test(last.split(":")[0])&&/=$/.test(last);
+  });
+  t=joined.join("\n");
+  return t.split(/BEGIN:VCARD/i).slice(1).map(function(card){
+    var c=blank(),names={},lines=card.split(/\r?\n/),fn="",n="",tels=[],mails=[];
+    lines.forEach(function(l){var m=l.match(/^(item\d+)\.X-ABLabel[^:]*:(.*)$/i);if(m)names[m[1].toLowerCase()]=m[2].replace(/^_\$!<|>!\$_$/g,"").trim();});
+    lines.forEach(function(line){
+      var i=line.indexOf(":");if(i<0)return;
+      var k=line.slice(0,i).toUpperCase(),v=line.slice(i+1);if(/QUOTED-PRINTABLE/.test(k))v=unq(v);
+      var grp=(k.match(/^(ITEM\d+)\./)||[])[1],base=k.split(";")[0].replace(/^ITEM\d+\./,"");
+      var label=(grp&&names[grp.toLowerCase()])||(/CELL|MOBILE/.test(k)?"Mobile":/[;=,]HOME/.test(k)?"Home":/[;=,]WORK/.test(k)?"Work":"Other");
+      var val=v.replace(/\\n/gi,"\n").replace(/\\([,;:\\])/g,"$1").trim();
+      if(base==="FN")fn=val;
+      else if(base==="N"){var p=val.split(";");n=[p[1],p[2],p[0]].filter(Boolean).join(" ").trim();}
+      else if(base==="TEL")tels.push({label:label,value:val.replace(/^tel:/i,""),pref:/PREF/.test(k)});
+      else if(base==="EMAIL")mails.push({label:label,value:val,pref:/PREF/.test(k)});
+      else if(base==="ADR"){var a=v.split(/(?<!\\);/).map(function(x){return x.replace(/\\n/gi,"\n").replace(/\\([,;:\\])/g,"$1").trim();});
+        var s=[a[0]?"P.O. Box "+a[0].replace(/^p\.?\s*o\.?\s*box\s*/i,""):"",a[1],a[2],[a[3],[a[4],a[5]].filter(Boolean).join(" ")].filter(Boolean).join(", "),a[6]].filter(Boolean).join("\n");
+        if(!s)return;if(label!=="Work"&&!c.home)c.home=s;else if(!c.addr)c.addr=s;}
+      else if(base==="BDAY"){var m=val.replace(/-/g,"").match(/^(\d{4})(\d{2})(\d{2})/);if(m)c.bday=m[1]+"-"+m[2]+"-"+m[3];}
+      else if(base==="NOTE")c.notes=val;
+    });
+    function pref(a,b){return (b.pref?1:0)-(a.pref?1:0);}
+    tels.sort(pref).forEach(function(x){push(c.phones,x.label,x.value);});mails.sort(pref).forEach(function(x){push(c.emails,x.label,x.value);});
+    c.name=fn||n;return c;
+  });
+}
+function csvRows(t){var rows=[],row=[],f="",q=false;for(var i=0;i<t.length;i++){var ch=t[i];if(q){if(ch==='"'){if(t[i+1]==='"'){f+='"';i++;}else q=false;}else f+=ch;}else if(ch==='"')q=true;else if(ch===","){row.push(f);f="";}else if(ch==="\n"||ch==="\r"){if(ch==="\r"&&t[i+1]==="\n")i++;row.push(f);rows.push(row);row=[];f="";}else f+=ch;}if(f||row.length){row.push(f);rows.push(row);}return rows.filter(function(r){return r.some(function(x){return x.trim();});});}
+function csv(t){
+  var rows=csvRows(t.replace(/^﻿/,""));if(rows.length<2)return [];
+  var h=rows[0].map(function(x){return x.trim().toLowerCase();});
+  function cols(re){var o=[];h.forEach(function(x,i){if(re.test(x)&&!/label|type|phonetic|display as/.test(x))o.push(i);});return o;}
+  var iN=cols(/^(name|full name|display name)$/),iF=cols(/^(first|given) ?name$|^first$/),iM=cols(/^(middle|additional) ?name$/),iL=cols(/^(last|family) ?name$|^last$/),iP=cols(/phone|mobile|^tel/),iE=cols(/e-?mail/).filter(function(i){return !/address \d|name/.test(h[i])||/e-?mail address/.test(h[i]);}),
+    iHome=cols(/^home (street )?address$|^address \d+ - formatted$|^(home )?address$/),iMail=cols(/mailing address|work address|business address/),iB=cols(/birth/),iG=cols(/group|^labels?$|categor/),iNo=cols(/^notes?$/);
+  if(!iG.length)h.forEach(function(x,i){if(x==="labels")iG.push(i);});
+  return rows.slice(1).map(function(r){
+    var c=blank(),g=function(l){for(var i=0;i<l.length;i++){var v=(r[l[i]]||"").trim();if(v)return v;}return "";};
+    function many(list,idx){idx.forEach(function(i){var lab="",li=h.indexOf(h[i].replace(/ - value$/," - label"));if(li<0||li===i)li=h.indexOf(h[i].replace(/ - value$/," - type"));if(li>=0&&li!==i)lab=(r[li]||"").replace(/^\*\s*/,"").trim();
+      if(!lab)lab=/mobile|cell/.test(h[i])?"Mobile":/home/.test(h[i])?"Home":/work|business/.test(h[i])?"Work":"Other";
+      String(r[i]||"").split(/\s*:::\s*|\s*;\s*/).forEach(function(v){push(list,lab,v);});});}
+    many(c.phones,iP);many(c.emails,iE);c.emails=c.emails.filter(function(x){return okMail(x.value);});
+    c.name=g(iN)||[g(iF),g(iM),g(iL)].filter(Boolean).join(" ");c.home=g(iHome);c.addr=g(iMail);c.notes=g(iNo);c.group=g(iG);
+    var b=g(iB);if(b){var m=b.match(/^(\d{4})-(\d{2})-(\d{2})/),d=m?null:new Date(b);if(m)c.bday=m[0];else if(!isNaN(d))c.bday=d.getFullYear()+"-"+("0"+(d.getMonth()+1)).slice(-2)+"-"+("0"+d.getDate()).slice(-2);}
+    return c;
+  });
+}
+function norm(n){return String(n||"").toLowerCase().replace(/\s+/g," ").trim();}
+function allPhones(c){return [c.phone].concat(clean(c.morePhones).map(function(x){return x.value;})).map(digits).filter(Boolean);}
+function allMails(c){return [c.email].concat(clean(c.moreEmails).map(function(x){return x.value;})).map(norm).filter(Boolean);}
+/* same person: same name; or a shared email/number AND a shared word in the name (family sharing a phone stay separate) */
+function find(list,x){
+  var n=norm(x.name),hit=n&&list.filter(function(c){return norm(c.name)===n;})[0];if(hit)return hit;
+  var words=n.split(" ").filter(function(w){return w.length>1;});
+  return list.filter(function(c){
+    var shared=x.emails.some(function(e){return allMails(c).indexOf(norm(e.value))>=0;})||x.phones.some(function(p){return digits(p.value)&&allPhones(c).indexOf(digits(p.value))>=0;});
+    if(!shared)return false;if(!n)return true;
+    var first=norm(c.name).split(" ")[0];return words[0]===first;
+  })[0];
+}
+function merge(c,x){   /* only adds what is missing */
+  var changed=false;
+  x.phones.forEach(function(p){if(allPhones(c).indexOf(digits(p.value))>=0)return;if(!c.phone)c.phone=p.value;else c.morePhones=clean(c.morePhones).concat(p);changed=true;});
+  x.emails.forEach(function(e){if(allMails(c).indexOf(norm(e.value))>=0)return;if(!c.email)c.email=e.value;else c.moreEmails=clean(c.moreEmails).concat(e);changed=true;});
+  [["homeAddr",x.home],["addr",x.addr],["bday",x.bday],["notes",x.notes]].forEach(function(f){if(f[1]&&!c[f[0]]){c[f[0]]=f[1];changed=true;}});
+  return changed;
+}
+function importText(files){
+  var D=C.data(),added=0,updated=0,same=0,groups=D.settings.groups;
+  files.forEach(function(f){
+    (/\.vcf$/i.test(f.name)||/BEGIN:VCARD/i.test(f.text)?vcf(f.text):csv(f.text)).forEach(function(x){
+      if(!x.name&&!x.emails.length&&!x.phones.length)return;
+      var c=find(D.contacts,x);
+      if(c){if(merge(c,x))updated++;else same++;return;}
+      var g=groups.filter(function(v){return x.group&&x.group.toLowerCase().indexOf(v.toLowerCase())>=0;})[0]||(groups.indexOf("Other")>=0?"Other":groups[groups.length-1]);
+      c={id:Date.now().toString(36)+Math.random().toString(36).slice(2,7),created:Date.now(),title:"",name:x.name||(x.emails[0]||x.phones[0]).value,email:"",phone:"",group:g,addr:"",bday:"",notes:"",homeAddr:"",morePhones:[],moreEmails:[]};
+      merge(c,x);D.contacts.push(c);added++;
+    });
+  });
+  C.save();C.renderContacts();
+  C.toast(added+" contact(s) added, "+updated+" updated with missing details, "+same+" already complete. Titles are left blank.","good",8000);
+}
+$("ctImport").onchange=function(){
+  var files=Array.prototype.slice.call(this.files||[]);this.value="";if(!files.length)return;
+  Promise.all(files.map(function(f){return f.text().then(function(t){return {name:f.name,text:t};});})).then(importText).catch(function(){C.toast("Could not read that file.","bad");});
+};
+window.poContact={set:set,apply:apply,show:show,text:text,list:clean};
 })();
 </script>
 </body>
