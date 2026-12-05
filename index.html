@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#14324F">
 <meta name="mobile-web-app-capable" content="yes">
-<title>My Planner &amp; Mail</title>
+<title>Plan and Organizer</title>
 <style>
 :root{--navy:#14324F;--navy2:#0E253D;--blue:#1F6FB2;--ink:#1C2733;--soft:#5A6B7C;--line:#D8E1EA;--bg:#F2F5F8;--card:#fff;--green:#1E7B34;--red:#B3261E;--amber:#B4690E;--tint:#EAF2FA}
 *{box-sizing:border-box}
@@ -171,7 +171,7 @@ body.menu-open:not(.pinned) .scrim{display:block}
 <div class="shell">
   <div class="scrim" id="scrim"></div>
   <aside class="side" id="side">
-    <div class="brand"><div><b>My Planner &amp; Mail</b><span>Personal &middot; Calendar &middot; Email &middot; AI</span></div>
+    <div class="brand"><div><b>Plan and Organizer</b><span>Personal &middot; Calendar &middot; Email &middot; AI</span></div>
       <div class="brand-btns"><button class="sidebtn" id="pinBtn" title="Keep the menu open beside the page">&#128204; Keep open</button><button class="sidebtn" id="hideBtn" title="Hide the menu">&times; Hide</button></div></div>
     <nav class="menu" id="menu"></nav>
     <div class="foot" id="sideFoot">Saved in this browser only.</div>
@@ -674,7 +674,7 @@ function itemsBetween(from,to){
 }
 function nextOcc(ev){var t=today();var o=occ(ev,t,addDays(t,3660));return o[0]||null;}
 /* ============ MENU ============ */
-var TABS=[["calendar","&#128197;","Calendar"],["reminders","&#9200;","Reminders"],["todo","&#9989;","Do List"],["contacts","&#128101;","Contacts"],["email","&#9993;&#65039;","Email"],["assistant","&#128172;","AI Assistant"],["extract","&#128196;","File Extractor"],["settings","&#9881;&#65039;","Settings"]];
+var TABS=[["calendar","&#128197;","Calendar"],["reminders","&#9200;","Reminders"],["todo","&#9989;","Do List"],["rides","&#128652;","Rides"],["contacts","&#128101;","Contacts"],["email","&#9993;&#65039;","Email"],["assistant","&#128172;","AI Assistant"],["extract","&#128196;","File Extractor"],["settings","&#9881;&#65039;","Settings"]];
 var cur="calendar";
 function renderMenu(){
   var t=today(),due=D.tasks.filter(function(x){return !x.done&&x.due&&x.due<=t;}).length;
@@ -689,7 +689,7 @@ function show(v){
   document.querySelectorAll(".view").forEach(function(s){s.classList.toggle("on",s.id==="v-"+v);});
   var t=TABS.filter(function(x){return x[0]===v;})[0];$("topTitle").textContent=t?t[2]:"";
   renderMenu();
-  ({calendar:renderCalendar,reminders:renderReminders,todo:renderTodo,contacts:renderContacts,email:renderEmail,assistant:renderChat,extract:renderLib,settings:renderSettings})[v]();
+  ({calendar:renderCalendar,reminders:renderReminders,todo:renderTodo,contacts:renderContacts,email:renderEmail,assistant:renderChat,extract:renderLib,settings:renderSettings,rides:function(){if(window.poRides)window.poRides.render();}})[v]();
   window.scrollTo(0,0);
   if(!(UI.pin&&wide()))document.body.classList.remove("menu-open");
 }
@@ -2027,7 +2027,7 @@ $("sEjTest").onclick=function(){
   saveSettings();
   if(!validEmail(D.settings.myEmail)){$("sEjMsg").textContent="Add your email above first.";return;}
   $("sEjMsg").textContent="Sending…";
-  sendEmail({to:D.settings.myEmail,toName:D.settings.myName,subject:"Test email from Personal Planner & Mail",text:"This is a test email. EmailJS is working."})
+  sendEmail({to:D.settings.myEmail,toName:D.settings.myName,subject:"Test email from Plan and Organizer",text:"This is a test email. EmailJS is working."})
     .then(function(){$("sEjMsg").textContent="Sent. Check your inbox.";}).catch(function(e){$("sEjMsg").textContent=e.message;});
 };
 $("sTplCopy").onclick=function(){copyText(TPL);};
@@ -2094,6 +2094,7 @@ window.addEventListener("storage",function(e){
   if(["calendar","todo","contacts"].indexOf(cur)>=0)show(cur);
 });
 load();getKey();libLoad();
+window.poCore={data:function(){return D;},save:save,sendEmail:sendEmail,toast:toast}; /* (added) used by the Rides section */
 $("hlBtn").onclick=hClick;$("hlBtn").onmouseenter=function(){if(hLink())hArm(true);};$("hlBtn").onmouseleave=function(){hArm(false);};
 $("hlOpen").onclick=hOpen;$("calHealth").onclick=hOpen;
 $("hlUrl").onchange=function(){D.settings.healthUrl=this.value.trim();save();};
@@ -2196,9 +2197,9 @@ checkReminders();setInterval(checkReminders,30000);
   function frame(title,sub,body,opt){
     var D=data(),S=D.settings,n=new Date();
     var who=[S.myName,S.myEmail].filter(Boolean).map(E).join(" &middot; ");
-    return '<header class="rh"><div class="rl"><div class="brand">My Planner &amp; Mail</div><h1>'+E(title)+'</h1>'+(sub?'<div class="sub">'+sub+'</div>':'')+'</div>'+
+    return '<header class="rh"><div class="rl"><div class="brand">Plan and Organizer</div><h1>'+E(title)+'</h1>'+(sub?'<div class="sub">'+sub+'</div>':'')+'</div>'+
       '<div class="rr">'+(who?'<div><span>Prepared for</span><b>'+who+'</b></div>':'')+'<div><span>Printed</span><b>'+E(n.toLocaleDateString(undefined,{month:"long",day:"numeric",year:"numeric"}))+' at '+E(n.toLocaleTimeString(undefined,{hour:"numeric",minute:"2-digit"}))+'</b></div></div></header>'+
-      body+'<footer class="rf">My Planner &amp; Mail &middot; '+E(title)+'</footer>';
+      body+'<footer class="rf">Plan and Organizer &middot; '+E(title)+'</footer>';
   }
   function sec(t,count){return '<h2 class="sec">'+E(t)+(count!=null?' <span>'+count+'</span>':'')+'</h2>';}
   function none(t){return '<div class="none">'+E(t)+'</div>';}
@@ -2331,7 +2332,7 @@ checkReminders();setInterval(checkReminders,30000);
   document.head.appendChild(st);
   var page=document.createElement("style");document.head.appendChild(page);
   var host=null,dayMode=null;
-  function setPage(land){page.textContent="@media print{@page{size:letter "+(land?"landscape":"portrait")+";margin:12mm 12mm 14mm;@bottom-left{content:'My Planner & Mail';font:8pt Arial;color:#666}@bottom-right{content:'Page ' counter(page) ' of ' counter(pages);font:8pt Arial;color:#666}}}";}
+  function setPage(land){page.textContent="@media print{@page{size:letter "+(land?"landscape":"portrait")+";margin:12mm 12mm 14mm;@bottom-left{content:'Plan and Organizer';font:8pt Arial;color:#666}@bottom-right{content:'Page ' counter(page) ' of ' counter(pages);font:8pt Arial;color:#666}}}";}
   function build(){
     if(!host){host=document.createElement("div");host.className="ppmRep";document.body.appendChild(host);}
     var v=document.querySelector(".view.on"),id=v?v.id.replace(/^v-/,""):"calendar";
@@ -2620,6 +2621,274 @@ checkReminders();setInterval(checkReminders,30000);
   window.addEventListener("storage",function(e){if(e.key&&e.key.indexOf(PFX)===0&&part==="in"&&!openId)paint();});
   setInterval(function(){if(view.classList.contains("on")&&part==="in"&&!openId)paint();else badge();},30000);
   setPart("in");
+})();
+</script>
+<script>/* (added Dec 4, 2026) PLAN AND ORGANIZER: RIDES
+   A separate section for transportation arrangements and appointments. It saves to its own records
+   (localStorage po_rides_v1, files in IndexedDB po_ride_files) and never reads or moves anything from
+   the old Personal Transportation Manager. The planner's own data changes only when "Put on my Calendar"
+   is chosen for a ride or an appointment. */
+(function(){"use strict";
+var C=window.poCore;if(!C)return;
+var KEY="po_rides_v1";
+var TYPES=["Public Bus","Hopelink","Access Bus","Taxi","Personal Vehicle","Uber","Lyft","Family or Friend Transportation","Other Transportation"];
+var NEEDS_CONF=["Hopelink","Access Bus","Taxi","Uber","Lyft"];
+var STAT=["Scheduled","Pending","Confirmed","Delayed","Completed","Canceled","Missed"];
+var ASTAT=["Scheduled","Confirmed","Rescheduled","Completed","Canceled","Missed"];
+var ATYPES=["Personal Appointment","Medical Appointment","Dental Appointment","Vision Appointment","Pharmacy Pickup","Government Office","Social Services Office","Legal Appointment","Bank / Financial","Shopping / Errand","Community Event","Other"];
+var DONE=["Completed","Canceled","Missed"];
+var REMINDS=[["-1","No reminder"],["0","At the time"],["10","10 minutes before"],["30","30 minutes before"],["60","1 hour before"],["120","2 hours before"],["1440","1 day before"],["2880","2 days before"],["10080","1 week before"]];
+var COLORS={Scheduled:"#1e40af",Pending:"#92400e",Confirmed:"#0f5f58",Delayed:"#9a3412",Rescheduled:"#9a3412",Completed:"#166534",Canceled:"#991b1b",Missed:"#6b21a8"};
+var tab="rides",editId=null,apEditId=null;
+function $(id){return document.getElementById(id);}
+function E(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];});}
+function uid(){return Date.now().toString(36)+Math.random().toString(36).slice(2,7);}
+function load(){
+  var R;try{R=JSON.parse(localStorage.getItem(KEY)||"null");}catch(e){R=null;}
+  if(!R||typeof R!=="object")R={};
+  ["rides","appts","history"].forEach(function(k){if(!Array.isArray(R[k]))R[k]=[];});
+  var s=R.settings||{};R.settings={riders:s.riders||[],providers:s.providers||[],addresses:s.addresses||[],remind:s.remind||"60"};
+  return R;
+}
+function store(R){try{localStorage.setItem(KEY,JSON.stringify(R));return true;}catch(e){C.toast("Could not save: browser storage is full.","bad",9000);return false;}}
+function log(R,what,rec,detail){R.history.unshift({at:Date.now(),what:what,title:rec,detail:detail||""});if(R.history.length>500)R.history.length=500;}
+function today(){var d=new Date();return d.getFullYear()+"-"+("0"+(d.getMonth()+1)).slice(-2)+"-"+("0"+d.getDate()).slice(-2);}
+function fD(s){if(!s)return "";var p=s.split("-");return new Date(+p[0],+p[1]-1,+p[2]).toLocaleDateString("en-US",{weekday:"short",month:"short",day:"numeric",year:"numeric"});}
+function fT(s){if(!s)return "";var p=s.split(":"),h=+p[0];return (h%12||12)+":"+p[1]+" "+(h<12?"AM":"PM");}
+function pill(s){return '<span style="display:inline-block;border:1px solid '+(COLORS[s]||"#555")+';color:'+(COLORS[s]||"#555")+';border-radius:10px;padding:0 8px;font-size:11.5px;font-weight:700">'+E(s)+'</span>';}
+function riderNames(R){
+  var out=["Me"];R.settings.riders.forEach(function(n){out.push(n);});
+  (C.data().contacts||[]).forEach(function(c){if(c.name)out.push(c.name);});
+  return out.filter(function(n,i){return out.indexOf(n)===i;});
+}
+function opts(list,sel,blank){
+  var L=list.slice();if(sel&&L.indexOf(sel)<0)L.push(sel);
+  return (blank!=null?'<option value="">'+E(blank)+'</option>':"")+L.map(function(v){return '<option value="'+E(v)+'"'+(v===sel?" selected":"")+'>'+E(v)+'</option>';}).join("");
+}
+function remOpts(sel){return REMINDS.map(function(r){return '<option value="'+r[0]+'"'+(r[0]===sel?" selected":"")+'>'+r[1]+'</option>';}).join("");}
+function addrList(R){return R.settings.addresses.map(function(a){return a.address;});}
+function provNames(R){return R.settings.providers.map(function(p){return p.name;});}
+function prov(R,n){return R.settings.providers.filter(function(p){return p.name===n;})[0];}
+function field(label,inner,flex){return '<div class="field"'+(flex?' style="flex:'+flex+'"':"")+'><label class="l">'+label+'</label>'+inner+'</div>';}
+function inp(id,type,val){return '<input type="'+type+'" id="'+id+'" value="'+E(val||"")+'">';}
+function selx(id,html){return '<select id="'+id+'">'+html+'</select>';}
+/* address: choose a saved one, or type one */
+function addr(id,label,val,R){
+  return field(label,selx(id+"Pick",opts(addrList(R),"","Pick a saved address"))+'<input type="text" id="'+id+'" value="'+E(val||"")+'" placeholder="or type an address" style="margin-top:6px">',"1 1 240px");
+}
+/* ---------- calendar link (only when chosen) ---------- */
+function calRemove(ids){
+  var D=C.data(),n=D.events.length;
+  D.events=D.events.filter(function(e){return ids.indexOf(e.id)<0;});
+  if(D.events.length!==n){clearNote(D,ids);C.save();}
+}
+function clearNote(D,ids){Object.keys(D.notified||{}).forEach(function(k){if(ids.some(function(i){return k.indexOf(i)>=0;}))delete D.notified[k];});}
+function calPut(id,o){
+  var D=C.data(),old=D.events.filter(function(e){return e.id===id;})[0];
+  var st=o.status==="Completed"?"Completed":(o.status==="Canceled"||o.status==="Missed")?"Cancelled":"Scheduled";
+  var ev={id:id,title:o.title,type:o.type,date:o.date,time:o.time||"",endTime:"",allDay:!o.time,repeat:"none",remind:o.remind,status:st,location:o.location||"",notes:o.notes||"",people:[],extra:"",emailMe:false,emailOthers:false};
+  if(old){if(old.date!==ev.date||old.time!==ev.time||old.remind!==ev.remind)clearNote(D,[id]);Object.assign(old,{title:ev.title,type:ev.type,date:ev.date,time:ev.time,allDay:ev.allDay,remind:ev.remind,status:ev.status,location:ev.location,notes:ev.notes});}
+  else D.events.push(ev);
+  C.save();
+}
+function calSyncRide(r){
+  var ids=["po_"+r.id,"po_"+r.id+"_r"];
+  if(!r.onCal){calRemove(ids);return;}
+  calPut(ids[0],{title:"Ride: "+r.type+" — "+r.rider,type:"Travel",date:r.date,time:r.pickup,remind:r.remind,status:r.status,location:r.from,notes:r.to?"To: "+r.to:""});
+  if(r.round&&r.rpickup)calPut(ids[1],{title:"Return ride: "+r.type+" — "+r.rider,type:"Travel",date:r.rdate||r.date,time:r.rpickup,remind:r.remind,status:r.status,location:r.to,notes:r.from?"To: "+r.from:""});
+  else calRemove([ids[1]]);
+}
+function calSyncAppt(a){
+  if(!a.onCal){calRemove(["po_"+a.id]);return;}
+  calPut("po_"+a.id,{title:a.title+" — "+a.rider,type:"Appointment",date:a.date,time:a.time,remind:a.remind,status:a.status,location:a.location,notes:a.notes});
+}
+/* ---------- files ---------- */
+function fdb(){return new Promise(function(ok,no){var q=indexedDB.open("po_ride_files",1);q.onupgradeneeded=function(){q.result.createObjectStore("files",{keyPath:"id"});};q.onsuccess=function(){ok(q.result);};q.onerror=function(){no(q.error);};});}
+function fx(mode,fn){return fdb().then(function(db){return new Promise(function(ok,no){var tx=db.transaction("files",mode),rq=fn(tx.objectStore("files"));tx.oncomplete=function(){db.close();ok(rq&&rq.result);};tx.onerror=function(){db.close();no(tx.error);};});});}
+/* ---------- needs attention ---------- */
+function attention(R){
+  var t=today(),out=[];
+  R.rides.forEach(function(r){
+    if(DONE.indexOf(r.status)>=0)return;
+    var n=r.rider+" · "+r.type+" · "+fD(r.date),miss=[];
+    if((r.round&&(r.rdate||r.date)||r.date)<t){out.push(n+": date has passed, status is still "+r.status);return;}
+    if(!r.pickup)miss.push("pickup time");if(!r.from)miss.push("pickup address");if(!r.to)miss.push("destination");
+    if(NEEDS_CONF.indexOf(r.type)>=0&&!r.conf)miss.push("confirmation number");
+    if(r.round&&!r.rpickup)miss.push("return pickup time");
+    if(miss.length)out.push(n+": missing "+miss.join(", "));
+  });
+  R.appts.forEach(function(a){
+    if(DONE.indexOf(a.status)>=0)return;
+    if(a.date<t)out.push(a.title+" · "+fD(a.date)+": date has passed, status is still "+a.status);
+    else if(!R.rides.some(function(r){return r.appt===a.id&&r.status!=="Canceled";}))out.push(a.title+" · "+fD(a.date)+": no ride arranged");
+  });
+  return out;
+}
+/* ---------- page ---------- */
+var sec=document.createElement("section");sec.className="view";sec.id="v-rides";
+sec.innerHTML='<h1 class="pt">Rides &amp; Appointments</h1><div class="sub">Transportation arrangements, appointments and their history.</div>'+
+  '<div class="btns" style="margin-bottom:14px"><span class="seg"><button type="button" data-po="tab" data-v="rides">Rides</button><button type="button" data-po="tab" data-v="appts">Appointments</button><button type="button" data-po="tab" data-v="history">History</button></span></div><div id="poBody"></div>';
+document.querySelector("#v-todo").parentNode.appendChild(sec);
+function render(){
+  var R=load();
+  sec.querySelectorAll("[data-po=tab]").forEach(function(b){b.className=b.getAttribute("data-v")===tab?"on":"";});
+  ({rides:rRides,appts:rAppts,history:rHist})[tab](R);
+}
+function rideForm(R,r){
+  var ap=R.appts.map(function(a){return '<option value="'+a.id+'"'+(r.appt===a.id?" selected":"")+'>'+E(a.title+" · "+fD(a.date)+" · "+a.rider)+'</option>';}).join("");
+  return '<div class="card"><h3>'+(editId?"Edit ride":"New ride")+'</h3>'+
+  '<div class="row">'+field("Rider",selx("poRider",opts(riderNames(R),r.rider||"Me")))+field("Transportation",selx("poType",opts(TYPES,r.type)))+field("Status",selx("poStatus",opts(STAT,r.status||"Scheduled")))+field("Trip",selx("poRound",'<option value="1"'+(r.round!==false?" selected":"")+'>Round trip</option><option value=""'+(r.round===false?" selected":"")+'>One way</option>'))+'</div>'+
+  '<div class="row">'+field("Date",inp("poDate","date",r.date))+field("Pickup time",inp("poPickup","time",r.pickup))+field("Pickup window ends",inp("poWindow","time",r.window))+field("Arrival time",inp("poArrive","time",r.arrive))+'</div>'+
+  '<div class="row">'+addr("poFrom","Pickup address",r.from,R)+addr("poTo","Destination",r.to,R)+'</div>'+
+  '<div class="row" id="poRet">'+field("Return date (if different)",inp("poRdate","date",r.rdate))+field("Return pickup time",inp("poRpickup","time",r.rpickup))+field("Return arrival time",inp("poRarrive","time",r.rarrive))+'</div>'+
+  '<div class="row">'+field("Provider",selx("poProv",opts(provNames(R),r.provider,"None")))+field("Confirmation number",inp("poConf","text",r.conf))+field("Driver / vehicle / route",inp("poVeh","text",r.vehicle))+field("For appointment",selx("poAppt",'<option value="">None</option>'+ap))+'</div>'+
+  field("Notes",'<textarea id="poNotes">'+E(r.notes||"")+'</textarea>')+
+  '<div class="row">'+field("Put on my Calendar",selx("poCal",'<option value="">No</option><option value="1"'+(r.onCal?" selected":"")+'>Yes</option>'))+field("Remind me",selx("poRem",remOpts(r.remind||R.settings.remind)))+field("Attach documents",'<input type="file" id="poFiles" multiple>')+'</div>'+
+  '<div class="btns"><button type="button" class="primary" data-po="save">Save ride</button><button type="button" class="ghost" data-po="clear">'+(editId?"Cancel edit":"Clear")+'</button></div></div>';
+}
+function rideCard(R,r){
+  var p=prov(R,r.provider),a=R.appts.filter(function(x){return x.id===r.appt;})[0];
+  var dir="https://www.google.com/maps/dir/?api=1&origin="+encodeURIComponent(r.from||"")+"&destination="+encodeURIComponent(r.to||"");
+  return '<div class="it"><div class="tm">'+E(fD(r.date))+'<div>'+E(fT(r.pickup))+'</div></div><div class="bd"><div class="tt">'+E(r.rider)+" · "+E(r.type)+" "+pill(r.status)+'</div>'+
+  '<div class="note">'+[r.from&&"From: "+E(r.from),r.to&&"To: "+E(r.to),r.window&&"Pickup window to "+E(fT(r.window)),r.arrive&&"Arrive "+E(fT(r.arrive)),r.round?"Return "+E((r.rdate&&r.rdate!==r.date?fD(r.rdate)+" ":"")+(fT(r.rpickup)||"time not set"))+(r.rarrive?", arrive "+E(fT(r.rarrive)):""):"One way",r.provider&&E(r.provider)+(p&&p.phone?" "+E(p.phone):""),r.conf&&"Confirmation: "+E(r.conf),r.vehicle&&E(r.vehicle),a&&"For: "+E(a.title),r.notes&&E(r.notes)].filter(Boolean).join("<br>")+'</div>'+
+  (r.files&&r.files.length?'<div class="btns" style="margin-top:4px">'+r.files.map(function(f){return '<button type="button" class="ghost sm" data-po="open" data-id="'+f.id+'">&#128206; '+E(f.name)+'</button><button type="button" class="ghost sm" title="Remove this document" data-po="unfile" data-id="'+r.id+'" data-f="'+f.id+'">&times;</button>';}).join("")+'</div>':"")+
+  '<div class="btns" style="margin-top:6px"><select data-po-status="'+r.id+'" style="width:auto">'+opts(STAT,r.status)+'</select><button type="button" class="ghost sm" data-po="edit" data-id="'+r.id+'">Edit</button><button type="button" class="ghost sm" data-po="mail" data-id="'+r.id+'">&#9993; Email details</button>'+
+  (r.to?'<a href="'+E(dir)+'" target="_blank" rel="noopener" class="note">Directions</a>':"")+'<button type="button" class="danger sm" data-po="del" data-id="'+r.id+'">Delete</button></div></div></div>';
+}
+function byWhen(a,b){return ((a.date||"")+(a.pickup||a.time||"")).localeCompare((b.date||"")+(b.pickup||b.time||""));}
+function rRides(R){
+  var r=editId?R.rides.filter(function(x){return x.id===editId;})[0]||{}:{},att=attention(R);
+  var up=R.rides.filter(function(x){return DONE.indexOf(x.status)<0;}).sort(byWhen),past=R.rides.filter(function(x){return DONE.indexOf(x.status)>=0;}).sort(byWhen).reverse();
+  $("poBody").innerHTML=(att.length?'<div class="card" style="border-left:4px solid var(--amber)"><h3>Needs attention</h3>'+att.map(function(x){return '<div class="note">'+E(x)+'</div>';}).join("")+'</div>':"")+
+    rideForm(R,r)+'<div class="card"><h3>Open rides</h3>'+(up.map(function(x){return rideCard(R,x);}).join("")||'<div class="note">No open rides.</div>')+'</div>'+
+    (past.length?'<div class="card"><h3>Completed, canceled and missed</h3>'+past.map(function(x){return rideCard(R,x);}).join("")+'</div>':"");
+  wire();
+}
+function wire(){
+  ["poFrom","poTo"].forEach(function(id){var p=$(id+"Pick");if(p)p.onchange=function(){if(this.value)$(id).value=this.value;};});
+  var rd=$("poRound");if(rd){var f=function(){$("poRet").style.display=rd.value?"":"none";};rd.onchange=f;f();}
+}
+function rAppts(R){
+  var a=apEditId?R.appts.filter(function(x){return x.id===apEditId;})[0]||{}:{};
+  var list=R.appts.slice().sort(byWhen);
+  $("poBody").innerHTML='<div class="card"><h3>'+(apEditId?"Edit appointment":"New appointment")+'</h3><div class="row">'+field("Title",inp("apTitle","text",a.title),"2 1 220px")+field("For",selx("apRider",opts(riderNames(R),a.rider||"Me")))+field("Type",selx("apType",opts(ATYPES,a.type)))+field("Status",selx("apStatus",opts(ASTAT,a.status||"Scheduled")))+'</div>'+
+    '<div class="row">'+field("Date",inp("apDate","date",a.date))+field("Time",inp("apTime","time",a.time))+addr("apLoc","Location",a.location,R)+'</div>'+field("Notes",'<textarea id="apNotes">'+E(a.notes||"")+'</textarea>')+
+    '<div class="row">'+field("Put on my Calendar",selx("apCal",'<option value="">No</option><option value="1"'+(a.onCal?" selected":"")+'>Yes</option>'))+field("Remind me",selx("apRem",remOpts(a.remind||R.settings.remind)))+'</div>'+
+    '<div class="btns"><button type="button" class="primary" data-po="apsave">Save appointment</button><button type="button" class="ghost" data-po="apclear">'+(apEditId?"Cancel edit":"Clear")+'</button></div></div>'+
+    '<div class="card"><h3>Appointments</h3>'+(list.map(function(x){return '<div class="it"><div class="tm">'+E(fD(x.date))+'<div>'+E(fT(x.time))+'</div></div><div class="bd"><div class="tt">'+E(x.title)+" "+pill(x.status)+'</div><div class="note">'+[E(x.rider)+" · "+E(x.type),x.location&&E(x.location),x.notes&&E(x.notes)].filter(Boolean).join("<br>")+'</div><div class="btns" style="margin-top:6px"><button type="button" class="ghost sm" data-po="apedit" data-id="'+x.id+'">Edit</button><button type="button" class="ghost sm" data-po="apride" data-id="'+x.id+'">Add ride</button><button type="button" class="danger sm" data-po="apdel" data-id="'+x.id+'">Delete</button></div></div></div>';}).join("")||'<div class="note">No appointments.</div>')+'</div>';
+  var p=$("apLocPick");p.onchange=function(){if(this.value)$("apLoc").value=this.value;};
+}
+function rHist(R){
+  $("poBody").innerHTML='<div class="card"><h3>History</h3>'+(R.history.map(function(h){return '<div class="it"><div class="tm">'+E(new Date(h.at).toLocaleString("en-US",{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"}))+'</div><div class="bd"><div class="tt">'+E(h.what)+'</div><div class="note">'+E(h.title)+(h.detail?"<br>"+E(h.detail):"")+'</div></div></div>';}).join("")||'<div class="note">Nothing yet.</div>')+'</div>';
+}
+function v(id){var x=$(id);return x?x.value.trim():"";}
+function rideTitle(r){return r.rider+" · "+r.type+" · "+fD(r.date);}
+function saveRide(btn){
+  var o={rider:v("poRider"),type:v("poType"),status:v("poStatus"),round:!!v("poRound"),date:v("poDate"),pickup:v("poPickup"),window:v("poWindow"),arrive:v("poArrive"),from:v("poFrom"),to:v("poTo"),rdate:v("poRdate"),rpickup:v("poRpickup"),rarrive:v("poRarrive"),provider:v("poProv"),conf:v("poConf"),vehicle:v("poVeh"),appt:v("poAppt"),notes:v("poNotes"),onCal:!!v("poCal"),remind:v("poRem")};
+  if(!o.date){C.toast("Choose the date of the ride.","bad");return;}
+  var files=Array.prototype.slice.call($("poFiles").files);
+  btn.disabled=true;
+  Promise.all(files.map(function(f){var id=uid();return fx("readwrite",function(s){return s.put({id:id,name:f.name,type:f.type,blob:f});}).then(function(){return {id:id,name:f.name};});}))
+  .then(function(added){
+    var R=load(),r=editId&&R.rides.filter(function(x){return x.id===editId;})[0];
+    if(r){var was=r.status;Object.assign(r,o);log(R,"Ride changed",rideTitle(r),was!==r.status?"Status: "+was+" → "+r.status:"");}
+    else{r=Object.assign({id:uid(),files:[]},o);R.rides.push(r);log(R,"Ride added",rideTitle(r),"Status: "+r.status);}
+    r.files=(r.files||[]).concat(added);
+    if(!store(R)){btn.disabled=false;return;}
+    calSyncRide(r);editId=null;render();C.toast("Ride saved.","good");
+  }).catch(function(){btn.disabled=false;C.toast("Could not save the attached document.","bad",8000);});
+}
+function saveAppt(){
+  var o={title:v("apTitle"),rider:v("apRider"),type:v("apType"),status:v("apStatus"),date:v("apDate"),time:v("apTime"),location:v("apLoc"),notes:v("apNotes"),onCal:!!v("apCal"),remind:v("apRem")};
+  if(!o.title||!o.date){C.toast("Enter a title and a date.","bad");return;}
+  var R=load(),a=apEditId&&R.appts.filter(function(x){return x.id===apEditId;})[0];
+  if(a){var was=a.status;Object.assign(a,o);log(R,"Appointment changed",a.title+" · "+fD(a.date),was!==a.status?"Status: "+was+" → "+a.status:"");}
+  else{a=Object.assign({id:uid()},o);R.appts.push(a);log(R,"Appointment added",a.title+" · "+fD(a.date),"Status: "+a.status);}
+  if(!store(R))return;calSyncAppt(a);apEditId=null;render();C.toast("Appointment saved.","good");
+}
+function details(R,r){
+  var p=prov(R,r.provider);
+  return [["Rider",r.rider],["Transportation",r.type],["Status",r.status],["Date",fD(r.date)],["Pickup time",fT(r.pickup)],["Pickup window ends",fT(r.window)],["Pickup address",r.from],["Destination",r.to],["Arrival time",fT(r.arrive)],["Return date",r.round?fD(r.rdate||r.date):""],["Return pickup time",r.round?fT(r.rpickup):""],["Return arrival time",r.round?fT(r.rarrive):""],["Provider",r.provider],["Provider phone",p&&p.phone],["Confirmation number",r.conf],["Driver / vehicle / route",r.vehicle],["Notes",r.notes]]
+    .filter(function(x){return x[1];}).map(function(x){return x[0]+": "+x[1];}).join("\n");
+}
+/* email: only the saved ride details, nothing written for you */
+function mailRide(r){
+  var R=load(),cons=(C.data().contacts||[]).filter(function(c){return c.email;});
+  var d=document.createElement("dialog");d.id="poMail";d.style.cssText="border:0;border-radius:12px;width:min(520px,94vw);padding:16px;box-shadow:0 20px 60px rgba(0,0,0,.35)";
+  d.innerHTML='<h3 style="margin:0 0 10px">Email ride details</h3>'+field("Saved contact",selx("poMc",'<option value="">Pick a contact</option>'+cons.map(function(c){return '<option value="'+E(c.email)+'">'+E(c.name+" <"+c.email+">")+'</option>';}).join("")))+field("To",inp("poMto","email",""))+field("Subject",inp("poMsub","text",r.type+" — "+fD(r.date)))+field("Message",'<textarea id="poMtext" style="min-height:220px">'+E(details(R,r))+'</textarea>')+'<div class="btns"><button type="button" class="primary" id="poMsend">Send</button><button type="button" class="ghost" id="poMx">Close</button></div>';
+  document.body.appendChild(d);d.showModal();
+  d.addEventListener("close",function(){d.remove();});
+  $("poMc").onchange=function(){$("poMto").value=this.value;};
+  $("poMx").onclick=function(){d.close();};
+  $("poMsend").onclick=function(){
+    var to=v("poMto"),b=this;if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)){alert("Enter a valid email address.");return;}
+    b.disabled=true;var c=cons.filter(function(x){return x.email===to;})[0];
+    C.sendEmail({to:to,toName:c?c.name:"",subject:v("poMsub"),text:$("poMtext").value}).then(function(){
+      var R2=load();log(R2,"Ride details emailed",rideTitle(r),"To: "+to);store(R2);d.close();C.toast("Email sent.","good");
+    }).catch(function(e){b.disabled=false;d.close();C.toast(e.message,"bad",9000);});
+  };
+}
+sec.addEventListener("click",function(e){
+  var b=e.target.closest("[data-po]");if(!b)return;
+  var k=b.getAttribute("data-po"),id=b.getAttribute("data-id"),R=load();
+  var r=R.rides.filter(function(x){return x.id===id;})[0],a=R.appts.filter(function(x){return x.id===id;})[0];
+  if(k==="tab"){tab=b.getAttribute("data-v");editId=apEditId=null;render();}
+  else if(k==="save")saveRide(b);
+  else if(k==="clear"){editId=null;render();}
+  else if(k==="edit"){editId=id;render();$("poRider").scrollIntoView({block:"center"});}
+  else if(k==="mail"&&r)mailRide(r);
+  else if(k==="del"&&r){if(!confirm("Delete this ride?\n"+rideTitle(r)))return;R.rides=R.rides.filter(function(x){return x.id!==id;});log(R,"Ride deleted",rideTitle(r));store(R);calRemove(["po_"+id,"po_"+id+"_r"]);(r.files||[]).forEach(function(f){fx("readwrite",function(s){return s["delete"](f.id);});});if(editId===id)editId=null;render();}
+  else if(k==="open"){fx("readonly",function(s){return s.get(id);}).then(function(f){if(!f||!f.blob){C.toast("That document is not on this device yet.","bad");return;}var u=URL.createObjectURL(f.blob),l=document.createElement("a");l.href=u;l.download=f.name;document.body.appendChild(l);l.click();l.remove();setTimeout(function(){URL.revokeObjectURL(u);},5000);});}
+  else if(k==="unfile"&&r){var fid=b.getAttribute("data-f");if(!confirm("Remove this document?"))return;r.files=r.files.filter(function(f){return f.id!==fid;});store(R);fx("readwrite",function(s){return s["delete"](fid);});render();}
+  else if(k==="apsave")saveAppt();
+  else if(k==="apclear"){apEditId=null;render();}
+  else if(k==="apedit"){apEditId=id;render();$("apTitle").scrollIntoView({block:"center"});}
+  else if(k==="apride"&&a){tab="rides";editId=null;render();$("poRider").innerHTML=opts(riderNames(R),a.rider);$("poDate").value=a.date;$("poTo").value=a.location||"";$("poAppt").value=a.id;$("poRider").scrollIntoView({block:"center"});}
+  else if(k==="apdel"&&a){if(!confirm("Delete this appointment?\n"+a.title))return;R.appts=R.appts.filter(function(x){return x.id!==id;});R.rides.forEach(function(x){if(x.appt===id)x.appt="";});log(R,"Appointment deleted",a.title+" · "+fD(a.date));store(R);calRemove(["po_"+id]);if(apEditId===id)apEditId=null;render();}
+});
+sec.addEventListener("change",function(e){
+  var id=e.target.getAttribute("data-po-status");if(!id)return;
+  var R=load(),r=R.rides.filter(function(x){return x.id===id;})[0];if(!r)return;
+  var was=r.status;r.status=e.target.value;log(R,"Ride status changed",rideTitle(r),was+" → "+r.status);store(R);calSyncRide(r);render();
+});
+/* ---------- Settings: lists used by the Rides drop-downs ---------- */
+var card=document.createElement("div");card.className="card";card.id="poSettings";
+document.querySelector("#v-settings .twocol>div:last-child").appendChild(card);
+function rSet(){
+  var R=load(),s=R.settings;
+  function list(k,show){return s[k].map(function(x,i){return '<div class="it"><div class="bd">'+E(show(x))+'</div><button type="button" class="ghost sm" data-ps="del" data-k="'+k+'" data-i="'+i+'">Remove</button></div>';}).join("");}
+  card.innerHTML='<h3>Rides</h3><label class="l">Riders (your saved Contacts are already in the list)</label>'+list("riders",String)+'<div class="row"><div class="field">'+inp("psRider","text","")+'</div><button type="button" class="ghost sm" data-ps="rider">Add rider</button></div>'+
+    '<label class="l">Providers</label>'+list("providers",function(p){return p.name+(p.phone?" · "+p.phone:"");})+'<div class="row">'+field("Name",inp("psPn","text",""))+field("Phone",inp("psPp","tel",""))+'<button type="button" class="ghost sm" data-ps="prov">Add provider</button></div>'+
+    '<label class="l">Addresses</label>'+list("addresses",function(a){return a.address;})+'<div class="row"><div class="field">'+inp("psAddr","text","")+'</div><button type="button" class="ghost sm" data-ps="addr">Add address</button></div>'+
+    field("Usual reminder",selx("psRem",remOpts(s.remind)))+
+    '<div class="btns"><button type="button" class="ghost sm" data-ps="backup">Download rides backup</button><label class="note">Restore rides backup <input type="file" id="psRestore" accept=".json"></label></div><div class="note">The rides backup holds rides, appointments, history and these lists. Attached documents are not inside it.</div>';
+  $("psRem").onchange=function(){var R2=load();R2.settings.remind=this.value;store(R2);};
+  $("psRestore").onchange=function(){var f=this.files[0];if(!f)return;f.text().then(function(t){var o=JSON.parse(t);if(!o||o.app!=="Plan and Organizer Rides"||!o.data||!Array.isArray(o.data.rides))throw 0;if(!confirm("Replace the rides now saved with the ones in this backup?"))return;store(o.data);rSet();C.toast("Rides restored.","good");}).catch(function(){C.toast("That is not a rides backup file.","bad");});};
+}
+card.addEventListener("click",function(e){
+  var b=e.target.closest("[data-ps]");if(!b)return;var k=b.getAttribute("data-ps"),R=load(),s=R.settings;
+  if(k==="del")s[b.getAttribute("data-k")].splice(+b.getAttribute("data-i"),1);
+  else if(k==="rider"){if(!v("psRider"))return;s.riders.push(v("psRider"));}
+  else if(k==="prov"){if(!v("psPn"))return;s.providers.push({name:v("psPn"),phone:v("psPp")});}
+  else if(k==="addr"){if(!v("psAddr"))return;s.addresses.push({address:v("psAddr")});}
+  else if(k==="backup"){var u=URL.createObjectURL(new Blob([JSON.stringify({app:"Plan and Organizer Rides",saved:new Date().toISOString(),data:R},null,1)],{type:"application/json"})),l=document.createElement("a");l.href=u;l.download="plan-and-organizer-rides-"+today()+".json";document.body.appendChild(l);l.click();l.remove();return;}
+  store(R);rSet();
+});
+rSet();
+/* ---------- print: saved records only (runs after the planner's own report builder) ---------- */
+window.addEventListener("beforeprint",function(){
+  if(!sec.classList.contains("on"))return;
+  var host=document.querySelector("body>.ppmRep");if(!host)return;
+  var R=load();
+  function table(head,rows){return rows.length?'<table class="t"><thead><tr>'+head.map(function(h){return "<th>"+h+"</th>";}).join("")+'</tr></thead><tbody>'+rows.map(function(c){return "<tr>"+c.map(function(x){return "<td>"+E(x).replace(/\n/g,"<br>")+"</td>";}).join("")+"</tr>";}).join("")+'</tbody></table>':'<div class="none">Nothing saved.</div>';}
+  var body=tab==="history"?table(["When","What","Record"],R.history.map(function(h){return [new Date(h.at).toLocaleString("en-US"),h.what,h.title+(h.detail?"\n"+h.detail:"")];})):
+    tab==="appts"?table(["Date","Time","Appointment","For","Location","Status"],R.appts.slice().sort(byWhen).map(function(a){return [fD(a.date),fT(a.time),a.title+"\n"+a.type,a.rider,a.location,a.status];})):
+    table(["Date","Ride details"],R.rides.slice().sort(byWhen).map(function(r){return [fD(r.date),details(R,r)];}));
+  host.innerHTML='<header class="rh"><div class="rl"><div class="brand">Plan and Organizer</div><h1>'+({rides:"Rides",appts:"Appointments",history:"Ride and Appointment History"})[tab]+'</h1></div><div class="rr"><span>Printed</span>'+E(new Date().toLocaleString("en-US"))+'</div></header>'+body;
+});
+/* refresh when another device's changes arrive (not while typing) */
+window.addEventListener("storage",function(e){if(e.key===KEY&&sec.classList.contains("on")&&!sec.contains(document.activeElement)){render();}});
+window.poRides={render:render};
 })();
 </script>
 </body>
