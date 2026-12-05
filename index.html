@@ -2102,6 +2102,10 @@ window.poCore={data:function(){return D;},save:save,sendEmail:sendEmail,toast:to
   editEvent:function(id){show("reminders");evEdit(id);},
   editTask:function(id){$("tdSearch").value="";$("tdFStatus").value="all";$("tdFCat").value="";tdEditId=id;show("todo");var r=document.querySelector('#tdBody tr[data-row="'+id+'"]');if(r)r.scrollIntoView({block:"center"});},
   renderContacts:function(){renderContacts();},
+  refresh:function(){renderMenu();},libSave:function(f){return libSave(f);},
+  extractEvents:function(f){   /* (added) the File Extractor's "dates" request for one file */
+    return filesToBlocks([f]).then(function(blocks){return ai(blocks.concat([{type:"text",text:EX.events.replace("TYPES",D.settings.eventTypes.join(", ")).replace(/TODAY/g,today())}]),"You extract information from files accurately. Never invent anything that is not in the files.",8000);})
+      .then(function(out){var arr=parseJSON(out);if(!Array.isArray(arr))throw new Error("The AI did not return a list of dates.");return arr;});},
   editContact:function(id){show("contacts");var b=document.querySelector('#ctList [data-cedit="'+id+'"]');if(b)b.click();}}; /* (added) used by the Rides section */
 $("hlBtn").onclick=hClick;$("hlBtn").onmouseenter=function(){if(hLink())hArm(true);};$("hlBtn").onmouseleave=function(){hArm(false);};
 $("hlOpen").onclick=hOpen;$("calHealth").onclick=hOpen;
@@ -3482,6 +3486,66 @@ if(body&&hs.rides){
   };
   new MutationObserver(gather).observe(body,{childList:true});gather();
 }
+})();
+</script>
+<script>/* (added Dec 5, 2026) FILE EXTRACTOR: a file you upload has its dates added to the Calendar by itself (can be switched off).
+   Uses the extractor's own reader, AI request and event wording. Same date + time + title, or the same file again, is skipped. */
+(function(){"use strict";
+var C=window.poCore,$=function(id){return document.getElementById(id);};
+if(!C||!C.extractEvents||!$("exFiles"))return;
+var KEY="po_autoex_v1";
+var box=document.createElement("div");box.id="poAuto";box.style.margin="0 0 12px";
+box.innerHTML='<label class="check"><input type="checkbox" id="poAutoOn"> <b>Add dates to my Calendar as soon as I upload</b></label><div class="note">Added events use your default reminder, so they can create reminder calls.</div><div id="poAutoOut" aria-live="polite"></div>';
+var drop=$("exDrop");drop.parentNode.insertBefore(box,$("exFileList").nextSibling);
+var on=$("poAutoOn"),out=$("poAutoOut");
+on.checked=localStorage.getItem(KEY)!=="off";
+on.onchange=function(){localStorage.setItem(KEY,on.checked?"on":"off");};
+function line(text,cls){var d=document.createElement("div");d.className=cls||"note";d.textContent=text;d.style.marginTop="6px";out.appendChild(d);return d;}
+function norm(t){return String(t||"").toLowerCase().replace(/[^\p{L}\p{N}]+/gu," ").trim();}
+function isDate(v){return /^\d{4}-\d{2}-\d{2}$/.test(v||"")&&!isNaN(Date.parse(v+"T00:00:00Z"))&&new Date(v+"T00:00:00Z").toISOString().slice(0,10)===v;}
+function hhmm(v){return /^([01]\d|2[0-3]):[0-5]\d$/.test(v||"")?v:"";}
+function add(found,key){
+  var D=C.data(),ids=[],names=[],skipped=0,noDate=0;
+  found.forEach(function(x){
+    if(!x||!isDate(x.date)){noDate++;return;}
+    var title=String(x.title||"Event"),time=hhmm(x.time);
+    if(D.events.some(function(e){return e.date===x.date&&(e.time||"")===time&&norm(e.title)===norm(title);})){skipped++;return;}
+    var id=Date.now().toString(36)+Math.random().toString(36).slice(2,8),types=D.settings.eventTypes;
+    D.events.push({id:id,created:Date.now(),title:title,type:types.indexOf(x.type)>=0?x.type:types[0],date:x.date,time:time,endTime:time?hhmm(x.endTime):"",allDay:!time,location:x.location||"",repeat:"none",until:"",notes:x.notes||"",remind:D.settings.defRemind,status:"Scheduled",emailMe:false,emailOthers:false,people:[],extra:"",fromFile:key});
+    ids.push(id);names.push(title+" — "+x.date+(time?" "+time:""));
+  });
+  if(ids.length){C.save();C.refresh();}
+  return {ids:ids,names:names,skipped:skipped,noDate:noDate};
+}
+function report(f,r){
+  var wrap=document.createElement("div");wrap.style.cssText="margin-top:8px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:#fff";
+  var h=document.createElement("b");h.textContent=f.name+": "+(r.ids.length?r.ids.length+" added to your Calendar":"nothing added");wrap.appendChild(h);
+  r.names.forEach(function(n){var d=document.createElement("div");d.className="note";d.textContent=n;wrap.appendChild(d);});
+  var more=[r.skipped?r.skipped+" already on your Calendar":"",r.noDate?r.noDate+" without a full date":""].filter(Boolean).join(", ");
+  if(more){var m=document.createElement("div");m.className="note";m.textContent="Skipped: "+more+".";wrap.appendChild(m);}
+  if(r.ids.length){
+    var u=document.createElement("button");u.type="button";u.className="ghost sm";u.textContent="Undo";u.style.marginTop="6px";
+    u.onclick=function(){var D=C.data();D.events=D.events.filter(function(e){return r.ids.indexOf(e.id)<0;});C.save();C.refresh();wrap.textContent=f.name+": removed from your Calendar again.";};
+    wrap.appendChild(u);
+  }
+  out.appendChild(wrap);
+}
+var queue=Promise.resolve();
+function take(files){
+  if(!on.checked||!files.length)return;
+  files.forEach(function(f){
+    queue=queue.then(function(){
+      var key=f.name+"|"+f.size+"|"+f.lastModified;
+      if(C.data().events.some(function(e){return e.fromFile===key;})){line(f.name+": already added earlier, nothing added again.");return;}
+      var wait=line(f.name+": reading and looking for dates…");
+      if($("exSave").checked)C.libSave([f]);
+      return C.extractEvents(f).then(function(found){wait.remove();report(f,add(found,key));})
+        .catch(function(e){wait.remove();line(f.name+": not added. "+(e&&e.message||"The AI could not read it."),"note over");});
+    });
+  });
+}
+$("exFiles").addEventListener("change",function(){take(Array.from(this.files||[]));},true);   /* first, before the box is emptied */
+drop.addEventListener("drop",function(e){take(Array.from((e.dataTransfer&&e.dataTransfer.files)||[]));});
 })();
 </script>
 </body>
