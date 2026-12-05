@@ -4207,5 +4207,69 @@ $("poWipeGo").onclick=function(){
 };
 })();
 </script>
+<style>/* (added Dec 5, 2026) Email Link: type to find the person */
+#v-uplink #poUpFind{width:100%;box-sizing:border-box}
+#v-uplink #poUpHits{display:none;border:1px solid #1B3F8B;border-radius:8px;background:#fff;max-height:300px;overflow-y:auto;margin-top:4px;box-shadow:0 8px 20px rgba(10,25,50,.18)}
+#v-uplink #poUpHits.on{display:block}
+#v-uplink #poUpHits button{display:block;width:100%;text-align:left;background:#fff;border:0;border-bottom:1px solid #e3e8ef;border-radius:0;padding:9px 12px;font:inherit;color:#1c2733;cursor:pointer;overflow-wrap:anywhere}
+#v-uplink #poUpHits button.at,#v-uplink #poUpHits button:hover{background:#E4EEFB}
+#v-uplink #poUpHits button:disabled{opacity:.55;cursor:default}
+#v-uplink #poUpHits small{display:block;color:#5b6675}
+#v-uplink #poUpHits .none{padding:9px 12px;color:#5b6675}</style>
+<script>/* (added Dec 5, 2026) EMAIL LINK: type a name, letter, number, email or address and pick from the matches.
+   The old drop-down stays underneath (hidden) and is still what the tab reads, so sending works as before. */
+(function(){
+var C=window.poCore,$=function(id){return document.getElementById(id);},sel=$("poUpWho");
+if(!C||!sel)return;
+function E(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];});}
+var input=document.createElement("input"),hits=document.createElement("div"),at=-1;
+input.type="search";input.id="poUpFind";input.autocomplete="off";input.placeholder="Type a name, number, email or address";
+input.setAttribute("role","combobox");input.setAttribute("aria-controls","poUpHits");input.setAttribute("aria-expanded","false");
+hits.id="poUpHits";hits.setAttribute("role","listbox");
+sel.parentNode.insertBefore(input,sel);sel.parentNode.insertBefore(hits,sel);sel.style.display="none";
+var label=sel.parentNode.querySelector('label[for="poUpWho"]');if(label)label.htmlFor="poUpFind";
+function values(l){return (l||[]).map(function(x){return x&&x.value;});}
+function info(c){return {phones:[c.phone].concat(values(c.morePhones)).filter(Boolean),mails:[c.email].concat(values(c.moreEmails)).filter(Boolean),addr:[c.addr,c.homeAddr].filter(Boolean).join(" ").replace(/\s+/g," ")};}
+function matches(q){
+  q=q.trim().toLowerCase();
+  var digits=/^[\d\s()+.\-]+$/.test(q)?q.replace(/\D/g,""):"";
+  return (C.data().contacts||[]).map(function(c){
+    var i=info(c),name=String(c.name||""),low=name.toLowerCase();
+    var rank=!q?1:low.indexOf(q)===0?0:low.split(/[\s\-:]+/).some(function(w){return w.indexOf(q)===0;})?1:low.indexOf(q)>=0?2:
+      digits&&i.phones.some(function(p){return String(p).replace(/\D/g,"").indexOf(digits)>=0;})?3:(i.mails.join(" ")+" "+i.addr).toLowerCase().indexOf(q)>=0?3:-1;
+    return {c:c,i:i,name:name,rank:rank,can:!!(i.phones.length||i.mails.length)};
+  }).filter(function(x){return x.rank>=0;}).sort(function(a,b){return a.rank-b.rank||a.name.localeCompare(b.name);});
+}
+function close(){hits.className="";input.setAttribute("aria-expanded","false");at=-1;}
+function draw(){
+  var found=matches(input.value);
+  hits.innerHTML=found.length?found.map(function(x){
+    var more=[x.i.phones.join(", "),x.i.mails.join(", "),x.i.addr].filter(Boolean).join(" · ");
+    return '<button type="button" role="option" data-id="'+E(x.c.id)+'"'+(x.can?"":" disabled")+'><b>'+E(x.name)+'</b><small>'+E(x.can?more:"No phone number or email saved")+'</small></button>';
+  }).join(""):'<div class="none">No one found.</div>';
+  hits.className="on";input.setAttribute("aria-expanded","true");at=-1;
+}
+function choose(id){if(sel.value===id)return;sel.value=id;if(sel.onchange)sel.onchange();}
+function show(){var c=(C.data().contacts||[]).filter(function(x){return x.id===sel.value;})[0];input.value=c?c.name:"";}
+input.addEventListener("input",function(){choose("");draw();});   /* changed words: nobody is chosen until one is picked */
+input.addEventListener("focus",function(){if(!sel.value)draw();});
+input.addEventListener("click",function(){if(!sel.value)draw();else{input.select();draw();}});
+input.addEventListener("blur",function(){setTimeout(function(){if(document.activeElement!==input&&!hits.contains(document.activeElement))close();},200);});
+input.addEventListener("keydown",function(e){
+  var list=Array.prototype.slice.call(hits.querySelectorAll("button:not(:disabled)"));
+  if(e.key==="Escape"){close();return;}
+  if(!hits.className||!list.length)return;
+  if(e.key==="ArrowDown"||e.key==="ArrowUp"){e.preventDefault();at=(at+(e.key==="ArrowDown"?1:-1)+list.length)%list.length;list.forEach(function(b,i){b.classList.toggle("at",i===at);});list[at].scrollIntoView({block:"nearest"});}
+  else if(e.key==="Enter"){e.preventDefault();(list[at]||list[0]).click();}
+});
+hits.addEventListener("mousedown",function(e){e.preventDefault();});
+hits.addEventListener("click",function(e){
+  var b=e.target.closest("button[data-id]");if(!b||b.disabled)return;
+  choose(b.getAttribute("data-id"));show();close();input.blur();
+});
+new MutationObserver(function(){if(document.activeElement!==input){show();close();}}).observe(sel,{childList:true});   /* the tab set the person (opened, or clicked in Contacts) */
+show();
+})();
+</script>
 </body>
 </html>
