@@ -2891,5 +2891,29 @@ window.addEventListener("storage",function(e){if(e.key===KEY&&sec.classList.cont
 window.poRides={render:render};
 })();
 </script>
+<script>/* (added Dec 4, 2026) REMINDER CALLS: the settings the hub server reads (po_calls_v1).
+   The server itself copies events, appointments, rides, due tasks, birthdays and connected health items
+   into My Cloud Hub's Reminder Calls; this card only switches it on or off and holds your phone number. */
+(function(){"use strict";
+var C=window.poCore;if(!C)return;
+var KEY="po_calls_v1",ZONES=[["America/Los_Angeles","Pacific time (Seattle)"],["Pacific/Pago_Pago","American Samoa"],["Pacific/Apia","Samoa"],["Pacific/Honolulu","Hawaii"],["America/Anchorage","Alaska"],["America/Denver","Mountain time"],["America/Chicago","Central time"],["America/New_York","Eastern time"]];
+function load(){var o;try{o=JSON.parse(localStorage.getItem(KEY)||"null");}catch(e){o=null;}return o&&typeof o==="object"?o:{};}
+var host=document.querySelector("#v-settings .twocol>div:last-child"),card=document.createElement("div");card.className="card";card.id="poCalls";host.appendChild(card);
+function draw(){
+  if(card.contains(document.activeElement))return;
+  var o=load();
+  card.innerHTML='<h3>Reminder Calls (automatic)</h3><div class="row"><div class="field"><label class="l">Automatic reminder calls</label><select id="pcOn"><option value="on">On</option><option value="off">Off</option></select></div>'+
+    '<div class="field"><label class="l">My phone number for calls</label><input type="tel" id="pcPhone" placeholder="(206) 555-0123"></div><div class="field"><label class="l">My time zone</label><select id="pcTz">'+ZONES.map(function(z){return '<option value="'+z[0]+'">'+z[1]+'</option>';}).join("")+'</select></div></div>'+
+    '<div class="note">Calls follow each item\u2019s \u201cRemind me\u201d choice; \u201cNo reminder\u201d means no call. Birthdays and health items use your usual reminder. Other people are called only when they are a saved contact with a phone number. See them in My Cloud Hub \u2192 Reminder Calls.</div>';
+  card.querySelector("#pcOn").value=o.on==="off"?"off":"on";card.querySelector("#pcPhone").value=o.phone||"";card.querySelector("#pcTz").value=o.tz||"America/Los_Angeles";
+}
+card.addEventListener("change",function(){
+  var o={on:card.querySelector("#pcOn").value,phone:card.querySelector("#pcPhone").value.trim(),tz:card.querySelector("#pcTz").value};
+  try{localStorage.setItem(KEY,JSON.stringify(o));C.toast("Saved.","good");}catch(e){C.toast("Could not save: browser storage is full.","bad");}
+});
+window.addEventListener("storage",function(e){if(e.key===KEY)draw();});
+draw();
+})();
+</script>
 </body>
 </html>
