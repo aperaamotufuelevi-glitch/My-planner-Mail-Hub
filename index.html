@@ -850,6 +850,7 @@ function evClear(){
   fillEvSelects();$("evType").value=D.settings.eventTypes[0];$("evRemind").value=D.settings.defRemind;
   $("evFormTitle").textContent="Add an Event or Appointment";$("evCancel").style.display="none";$("evSave").textContent="Save";
   if(evPk)evPk.draw();
+  if(window.poCall)window.poCall.set([]); /* (added) Also call these people */
 }
 function evEdit(id){
   var ev=D.events.filter(function(x){return x.id===id;})[0];if(!ev)return;
@@ -862,6 +863,7 @@ function evEdit(id){
   $("evRemind").value=String(ev.remind==null?"-1":ev.remind);$("evStatus").value=ev.status||"Scheduled";
   $("evEmailMe").checked=!!ev.emailMe;$("evEmailOthers").checked=!!ev.emailOthers;$("evPickWrap").style.display=ev.emailOthers?"":"none";
   (ev.people||[]).forEach(function(p){evSel.add(p);});$("evExtra").value=ev.extra||"";
+  if(window.poCall)window.poCall.set(ev.callPeople);
   if(evPk)evPk.draw();
   $("evFormTitle").textContent="Edit: "+ev.title;$("evCancel").style.display="";$("evSave").textContent="Save changes";
   $("evTitle").focus();
@@ -870,7 +872,7 @@ function evFromForm(){
   return {title:$("evTitle").value.trim(),type:$("evType").value,date:$("evDate").value,time:$("evAllDay").checked?"":$("evTime").value,
     endTime:$("evAllDay").checked?"":$("evEnd").value,allDay:$("evAllDay").checked,location:$("evLoc").value.trim(),repeat:$("evRepeat").value,
     until:$("evRepeat").value==="none"?"":$("evUntil").value,notes:$("evNotes").value.trim(),remind:$("evRemind").value,status:$("evStatus").value,
-    emailMe:$("evEmailMe").checked,emailOthers:$("evEmailOthers").checked,people:Array.from(evSel),extra:$("evExtra").value.trim()};
+    emailMe:$("evEmailMe").checked,emailOthers:$("evEmailOthers").checked,people:Array.from(evSel),extra:$("evExtra").value.trim(),callPeople:window.poCall?window.poCall.get():[]};
 }
 $("evEmailOthers").onchange=function(){$("evPickWrap").style.display=this.checked?"":"none";};
 $("evAllDay").onchange=function(){$("evTime").disabled=$("evEnd").disabled=this.checked;};
@@ -2904,7 +2906,7 @@ function draw(){
   var o=load();
   card.innerHTML='<h3>Reminder Calls (automatic)</h3><div class="row"><div class="field"><label class="l">Automatic reminder calls</label><select id="pcOn"><option value="on">On</option><option value="off">Off</option></select></div>'+
     '<div class="field"><label class="l">My phone number for calls</label><input type="tel" id="pcPhone" placeholder="(206) 555-0123"></div><div class="field"><label class="l">My time zone</label><select id="pcTz">'+ZONES.map(function(z){return '<option value="'+z[0]+'">'+z[1]+'</option>';}).join("")+'</select></div></div>'+
-    '<div class="note">Calls follow each item\u2019s \u201cRemind me\u201d choice; \u201cNo reminder\u201d means no call. Birthdays and health items use your usual reminder. Other people are called only when they are a saved contact with a phone number. See them in My Cloud Hub \u2192 Reminder Calls.</div>';
+    '<div class="note">Calls follow each item\u2019s \u201cRemind me\u201d choice; \u201cNo reminder\u201d means no call. Birthdays and health items use your usual reminder. Other people are called only when they are a saved contact with a phone number; on Calendar events, tick them under \u201cAlso call these people\u201d. See them in My Cloud Hub \u2192 Reminder Calls.</div>';
   card.querySelector("#pcOn").value=o.on==="off"?"off":"on";card.querySelector("#pcPhone").value=o.phone||"";card.querySelector("#pcTz").value=o.tz||"America/Los_Angeles";
 }
 card.addEventListener("change",function(){
@@ -2912,6 +2914,33 @@ card.addEventListener("change",function(){
   try{localStorage.setItem(KEY,JSON.stringify(o));C.toast("Saved.","good");}catch(e){C.toast("Could not save: browser storage is full.","bad");}
 });
 window.addEventListener("storage",function(e){if(e.key===KEY)draw();});
+draw();
+})();
+</script>
+<script>/* (added Dec 4, 2026) ALSO CALL THESE PEOPLE (Calendar events)
+   A separate list for reminder calls: contacts with a phone number, no email needed, sends no email.
+   Saved on the event as callPeople; the hub server calls only the people ticked here. */
+(function(){"use strict";
+var C=window.poCore,mark=document.getElementById("evEmailMe");if(!C||!mark)return;
+var sel=new Set(),box=document.createElement("div"),anchor=mark.closest("label");
+box.className="field";box.id="poCallBox";
+box.innerHTML='<label class="l">Also call these people (reminder call)</label><div id="poCallList" style="max-height:160px;overflow:auto;border:1px solid var(--line);border-radius:6px;padding:6px 10px"></div><div class="note">Calls follow \u201cRemind me\u201d. No email is sent.</div>';
+anchor.parentNode.insertBefore(box,anchor);
+var list=box.querySelector("#poCallList");
+function draw(){
+  var all=(C.data().contacts||[]).filter(function(c){return String(c.phone||"").trim()||sel.has(c.id);}).sort(function(a,b){return String(a.name).localeCompare(String(b.name));});
+  list.textContent="";
+  if(!all.length){var n=document.createElement("div");n.className="note";n.textContent="No contacts with a phone number yet. Add one in Contacts.";list.appendChild(n);return;}
+  all.forEach(function(c){
+    var l=document.createElement("label");l.className="check";
+    var i=document.createElement("input");i.type="checkbox";i.value=c.id;i.checked=sel.has(c.id);
+    var t=document.createElement("span");t.textContent=c.name+" \u00b7 "+(String(c.phone||"").trim()||"no phone number");
+    l.appendChild(i);l.appendChild(t);list.appendChild(l);
+  });
+}
+list.addEventListener("change",function(e){if(e.target.checked)sel.add(e.target.value);else sel["delete"](e.target.value);});
+new MutationObserver(function(){if(document.getElementById("v-reminders").classList.contains("on"))draw();}).observe(document.getElementById("v-reminders"),{attributes:true,attributeFilter:["class"]});
+window.poCall={set:function(ids){sel=new Set(ids||[]);draw();},get:function(){return Array.from(sel);}};
 draw();
 })();
 </script>
