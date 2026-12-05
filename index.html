@@ -2096,7 +2096,10 @@ window.addEventListener("storage",function(e){
   if(["calendar","todo","contacts"].indexOf(cur)>=0)show(cur);
 });
 load();getKey();libLoad();
-window.poCore={data:function(){return D;},save:save,sendEmail:sendEmail,toast:toast}; /* (added) used by the Rides section */
+window.poCore={data:function(){return D;},save:save,sendEmail:sendEmail,toast:toast,
+  editEvent:function(id){show("reminders");evEdit(id);},
+  editTask:function(id){$("tdSearch").value="";$("tdFStatus").value="all";$("tdFCat").value="";tdEditId=id;show("todo");var r=document.querySelector('#tdBody tr[data-row="'+id+'"]');if(r)r.scrollIntoView({block:"center"});},
+  editContact:function(id){show("contacts");var b=document.querySelector('#ctList [data-cedit="'+id+'"]');if(b)b.click();}}; /* (added) used by the Rides section */
 $("hlBtn").onclick=hClick;$("hlBtn").onmouseenter=function(){if(hLink())hArm(true);};$("hlBtn").onmouseleave=function(){hArm(false);};
 $("hlOpen").onclick=hOpen;$("calHealth").onclick=hOpen;
 $("hlUrl").onchange=function(){D.settings.healthUrl=this.value.trim();save();};
@@ -2357,14 +2360,14 @@ checkReminders();setInterval(checkReminders,30000);
   ds2.textContent="#ppmDay{border:0;border-radius:12px;padding:0;width:min(560px,94vw);max-height:86vh;box-shadow:0 20px 60px rgba(0,0,0,.35)}#ppmDay::backdrop{background:rgba(14,37,61,.45)}"+
     "#ppmDay .hd{background:#14324F;color:#fff;padding:12px 16px;display:flex;align-items:center;gap:10px}#ppmDay .hd b{font-size:17px;flex:1}#ppmDay .hd button{background:none;border:0;color:#fff;font-size:22px;padding:0 4px}"+
     "#ppmDay .bd{padding:12px 16px;overflow:auto;max-height:calc(86vh - 120px)}#ppmDay .row{display:flex;gap:10px;padding:9px 0;border-bottom:1px solid #E1E7ED}#ppmDay .row:last-child{border-bottom:0}"+
-    "#ppmDay .row>div:last-child{flex:1;min-width:0}#ppmDay .row .ppmRep{display:block}#ppmDay .tm{width:92px;flex:0 0 92px;font-weight:700;color:#14324F;font-size:13px}#ppmDay .tt{font-weight:700}#ppmDay .mu{color:#5A6B7C;font-size:12.5px}#ppmDay .nt{white-space:pre-wrap;font-size:13px;margin-top:3px}"+
+    "#ppmDay .row>div:last-child,#ppmDay .row>div.tm+div{flex:1;min-width:0}#ppmDay .row .ppmRep{display:block}#ppmDay .tm{width:92px;flex:0 0 92px;font-weight:700;color:#14324F;font-size:13px}#ppmDay .tt{font-weight:700}#ppmDay .mu{color:#5A6B7C;font-size:12.5px}#ppmDay .nt{white-space:pre-wrap;font-size:13px;margin-top:3px}"+
     "#ppmDay .ft{display:flex;flex-wrap:wrap;gap:8px;padding:12px 16px;border-top:1px solid #E1E7ED;background:#F7F9FB}#ppmDay .em{color:#5A6B7C;text-align:center;padding:18px}";
   document.head.appendChild(ds2);document.body.appendChild(dlg);
   function openDay(ds){
     var D=data(),L=items(D,ds,ds);
     dlg.innerHTML='<div class="hd"><b>'+E(fD(ds,true))+'</b><button type="button" data-x title="Close">&times;</button></div><div class="bd">'+(L.length?L.map(function(it){
-      if(it.kind==="task"){var t=it.task;return '<div class="row"><div class="tm">'+E(when(it)||"Do List")+'</div><div><div class="tt">'+(t.done?"&#9745; ":"&#9744; ")+E(t.text)+'</div><div class="mu">Do List'+(t.cat?" · "+E(t.cat):"")+(t.pri?" · "+E(t.pri)+" priority":"")+(t.done?" · Done":"")+'</div>'+(t.notes?'<div class="ppmRep" style="display:block">'+richNotes(t.notes)+'</div>':'')+'</div></div>';}
-      var ev=it.ev,ppl=people(D,ev);return '<div class="row"><div class="tm">'+E(when(it))+'</div><div><div class="tt">'+E(ev.title)+(ev.status&&ev.status!=="Scheduled"?" ("+E(ev.status)+")":"")+'</div><div class="mu">'+[ev.type,ev.location,REP[ev.repeat],REM[String(ev.remind)]?"Reminder "+REM[String(ev.remind)]:""].filter(Boolean).map(E).join(" · ")+'</div>'+(ppl?'<div class="mu">With: '+E(ppl)+'</div>':'')+(ev.notes?'<div class="ppmRep" style="display:block">'+richNotes(ev.notes)+'</div>':'')+'</div></div>';
+      if(it.kind==="task"){var t=it.task;return '<div class="row" data-task="'+E(t.id)+'"><div class="tm">'+E(when(it)||"Do List")+'</div><div><div class="tt">'+(t.done?"&#9745; ":"&#9744; ")+E(t.text)+'</div><div class="mu">Do List'+(t.cat?" · "+E(t.cat):"")+(t.pri?" · "+E(t.pri)+" priority":"")+(t.done?" · Done":"")+'</div>'+(t.notes?'<div class="ppmRep" style="display:block">'+richNotes(t.notes)+'</div>':'')+'</div></div>';}
+      var ev=it.ev,ppl=people(D,ev);return '<div class="row" data-ev="'+E(ev.id)+'"><div class="tm">'+E(when(it))+'</div><div><div class="tt">'+E(ev.title)+(ev.status&&ev.status!=="Scheduled"?" ("+E(ev.status)+")":"")+'</div><div class="mu">'+[ev.type,ev.location,REP[ev.repeat],REM[String(ev.remind)]?"Reminder "+REM[String(ev.remind)]:""].filter(Boolean).map(E).join(" · ")+'</div>'+(ppl?'<div class="mu">With: '+E(ppl)+'</div>':'')+(ev.notes?'<div class="ppmRep" style="display:block">'+richNotes(ev.notes)+'</div>':'')+'</div></div>';
     }).join(""):'<div class="em">Nothing on this day yet.</div>')+'</div><div class="ft"><button type="button" class="primary sm" data-a="ev">+ Event</button><button type="button" class="ghost sm" data-a="task">+ Task</button><button type="button" class="ghost sm" data-a="mail">&#9993; Email this day</button><button type="button" class="ghost sm" data-a="print">&#128424; Print this day</button><span style="flex:1"></span><button type="button" class="ghost sm" data-x>Close</button></div>';
     try{dlg.showModal();}catch(e){dlg.setAttribute("open","");}
   }
@@ -2858,7 +2861,7 @@ var card=document.createElement("div");card.className="card";card.id="poSettings
 document.querySelector("#v-settings .twocol>div:last-child").appendChild(card);
 function rSet(){
   var R=load(),s=R.settings;
-  function list(k,show){return s[k].map(function(x,i){return '<div class="it"><div class="bd">'+E(show(x))+'</div><button type="button" class="ghost sm" data-ps="del" data-k="'+k+'" data-i="'+i+'">Remove</button></div>';}).join("");}
+  function list(k,show){return s[k].map(function(x,i){return '<div class="it"><div class="bd">'+E(show(x))+'</div><button type="button" class="ghost sm" data-ps="edit" data-k="'+k+'" data-i="'+i+'">Edit</button><button type="button" class="ghost sm" data-ps="del" data-k="'+k+'" data-i="'+i+'">Remove</button></div>';}).join("");}
   card.innerHTML='<h3>Rides</h3><label class="l">Riders (your saved Contacts are already in the list)</label>'+list("riders",String)+'<div class="row"><div class="field">'+inp("psRider","text","")+'</div><button type="button" class="ghost sm" data-ps="rider">Add rider</button></div>'+
     '<label class="l">Providers</label>'+list("providers",function(p){return p.name+(p.phone?" · "+p.phone:"");})+'<div class="row">'+field("Name",inp("psPn","text",""))+field("Phone",inp("psPp","tel",""))+'<button type="button" class="ghost sm" data-ps="prov">Add provider</button></div>'+
     '<label class="l">Addresses</label>'+list("addresses",function(a){return a.address;})+'<div class="row"><div class="field">'+inp("psAddr","text","")+'</div><button type="button" class="ghost sm" data-ps="addr">Add address</button></div>'+
@@ -2867,8 +2870,31 @@ function rSet(){
   $("psRem").onchange=function(){var R2=load();R2.settings.remind=this.value;store(R2);};
   $("psRestore").onchange=function(){var f=this.files[0];if(!f)return;f.text().then(function(t){var o=JSON.parse(t);if(!o||o.app!=="Plan and Organizer Rides"||!o.data||!Array.isArray(o.data.rides))throw 0;if(!confirm("Replace the rides now saved with the ones in this backup?"))return;store(o.data);rSet();C.toast("Rides restored.","good");}).catch(function(){C.toast("That is not a rides backup file.","bad");});};
 }
+/* (added) edit one saved rider, provider or address in place */
+function editEntry(b){
+  rSet();
+  var k=b.getAttribute("data-k"),i=+b.getAttribute("data-i"),x=load().settings[k][i];
+  var row=card.querySelector('[data-ps="edit"][data-k="'+k+'"][data-i="'+i+'"]').parentNode;
+  var a=k==="providers"?x.name:k==="addresses"?x.address:x;
+  row.innerHTML='<div class="bd"><input type="text" data-f="a" aria-label="'+(k==="addresses"?"Address":"Name")+'" value="'+E(a)+'">'+(k==="providers"?'<input type="tel" data-f="p" aria-label="Phone" placeholder="Phone" value="'+E(x.phone||"")+'" style="margin-top:6px">':"")+'</div><button type="button" class="primary sm" data-ps="update" data-k="'+k+'" data-i="'+i+'">Save</button><button type="button" class="ghost sm" data-ps="cancel">Cancel</button>';
+  row.querySelector("input").focus();
+}
+function updateEntry(b){
+  var k=b.getAttribute("data-k"),i=+b.getAttribute("data-i"),row=b.parentNode,R=load(),s=R.settings;
+  var a=row.querySelector('[data-f="a"]').value.trim();if(!a){C.toast("It cannot be empty.","bad");return;}
+  var old=s[k][i];
+  if(k==="riders"){s.riders[i]=a;R.rides.concat(R.appts).forEach(function(x){if(x.rider===old)x.rider=a;});}
+  else if(k==="providers"){s.providers[i]={name:a,phone:row.querySelector('[data-f="p"]').value.trim()};R.rides.forEach(function(x){if(x.provider===old.name)x.provider=a;});}
+  else s.addresses[i]={address:a};
+  if(!store(R))return;
+  if(k==="riders")R.rides.forEach(function(r){if(r.rider===a&&r.onCal)calSyncRide(r);}),R.appts.forEach(function(p){if(p.rider===a&&p.onCal)calSyncAppt(p);});
+  rSet();C.toast("Saved.","good");
+}
 card.addEventListener("click",function(e){
   var b=e.target.closest("[data-ps]");if(!b)return;var k=b.getAttribute("data-ps"),R=load(),s=R.settings;
+  if(k==="edit"){editEntry(b);return;}
+  if(k==="cancel"){rSet();return;}
+  if(k==="update"){updateEntry(b);return;}
   if(k==="del")s[b.getAttribute("data-k")].splice(+b.getAttribute("data-i"),1);
   else if(k==="rider"){if(!v("psRider"))return;s.riders.push(v("psRider"));}
   else if(k==="prov"){if(!v("psPn"))return;s.providers.push({name:v("psPn"),phone:v("psPp")});}
@@ -2890,7 +2916,15 @@ window.addEventListener("beforeprint",function(){
 });
 /* refresh when another device's changes arrive (not while typing) */
 window.addEventListener("storage",function(e){if(e.key===KEY&&sec.classList.contains("on")&&!sec.contains(document.activeElement)){render();}});
-window.poRides={render:render};
+window.poRides={render:render,
+  /* (added) from the day window: open the ride or appointment behind a calendar entry */
+  edit:function(calId){
+    var id=String(calId).replace(/^po_/,"").replace(/_r$/,""),R=load(),isRide=R.rides.some(function(x){return x.id===id;}),isAp=R.appts.some(function(x){return x.id===id;});
+    if(!isRide&&!isAp)return false;
+    var b=document.querySelector('#menu [data-tab="rides"]');if(b)b.click();
+    tab=isRide?"rides":"appts";editId=isRide?id:null;apEditId=isAp?id:null;render();
+    var f=$(isRide?"poRider":"apTitle");if(f)f.scrollIntoView({block:"center"});return true;
+  }};
 })();
 </script>
 <script>/* (added Dec 4, 2026) REMINDER CALLS: the settings the hub server reads (po_calls_v1).
@@ -2942,6 +2976,27 @@ list.addEventListener("change",function(e){if(e.target.checked)sel.add(e.target.
 new MutationObserver(function(){if(document.getElementById("v-reminders").classList.contains("on"))draw();}).observe(document.getElementById("v-reminders"),{attributes:true,attributeFilter:["class"]});
 window.poCall={set:function(ids){sel=new Set(ids||[]);draw();},get:function(){return Array.from(sel);}};
 draw();
+})();
+</script>
+<script>/* (added Dec 4, 2026) EDIT buttons in the day window. MyHealthChart items are changed in MyHealthChart. */
+(function(){"use strict";
+var C=window.poCore,dlg=document.getElementById("ppmDay");if(!C||!dlg)return;
+function target(id,isTask){
+  var D=C.data(),has=function(l){return (l||[]).some(function(x){return x.id===id;});};
+  if(isTask)return has(D.tasks)?function(){C.editTask(id);}:null;
+  if(id.indexOf("po_")===0&&window.poRides)return function(){if(!window.poRides.edit(id)&&has(C.data().events))C.editEvent(id);};
+  if(id.indexOf("bd_")===0)return function(){C.editContact(id.slice(3));};
+  return has(D.events)?function(){C.editEvent(id);}:null;
+}
+new MutationObserver(function(){
+  dlg.querySelectorAll(".bd>.row").forEach(function(row){
+    if(row.querySelector(".poEdit"))return;
+    var isTask=row.hasAttribute("data-task"),id=row.getAttribute(isTask?"data-task":"data-ev"),go=id&&target(id,isTask);if(!go)return;
+    var b=document.createElement("button");b.type="button";b.className="ghost sm poEdit";b.textContent="Edit";b.style.cssText="align-self:flex-start;flex:0 0 auto";
+    b.onclick=function(){dlg.close();go();};
+    row.appendChild(b);
+  });
+}).observe(dlg,{childList:true,subtree:true});
 })();
 </script>
 </body>
