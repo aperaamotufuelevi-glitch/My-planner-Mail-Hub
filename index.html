@@ -4314,5 +4314,108 @@ new MutationObserver(function(){{show();close();}}).observe(sel,{childList:true}
 show();
 })();
 </script>
+<style>/* (added Dec 5, 2026) CONTACTS: Edit names */
+#poNames{display:none;position:fixed;inset:0;z-index:2000;background:rgba(10,20,35,.62);padding:16px 8px;overflow:auto}
+#poNames.on{display:block}
+#poNames .win{max-width:640px;margin:0 auto 20px;background:#fff;border-radius:14px;overflow:hidden;color:#1c2733}
+#poNames .top{display:flex;justify-content:space-between;align-items:center;gap:10px;background:linear-gradient(120deg,#0E253D,#1B3F8B);border-bottom:4px solid #E3B23C;color:#fff;padding:12px 16px;font-weight:800}
+#poNames .in{padding:14px 16px}
+#poNames input[type=text],#poNames input[type=search]{width:100%;box-sizing:border-box}
+#poNames .rowN{border-bottom:1px solid #e3e8ef;padding:8px 0}
+#poNames .rowN small{display:block;color:#5b6675;overflow-wrap:anywhere}
+#poNames .rowN.ch input{border-color:#1b7f4b;background:#EDF8F1}
+#poNames .bar{position:sticky;bottom:0;background:#fff;border-top:2px solid #E3B23C;padding:10px 16px;display:flex;gap:8px;flex-wrap:wrap}</style>
+<script>/* (added Dec 5, 2026) CONTACTS: Edit names. The owner changes names himself; words such as "Neighbor" can be taken off
+   as a suggestion he checks first. Nothing changes until Save. A changed name is carried to that person's rides, appointments and upload events. */
+(function(){
+var C=window.poCore,$=function(id){return document.getElementById(id);},imp=$("ctImport");
+if(!C||!imp)return;
+function E(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];});}
+function tidy(s){return String(s||"").replace(/\s+/g," ").trim();}
+function low(s){return tidy(s).toLowerCase();}
+function words(){return $("poNmWords").value.split(",").map(tidy).filter(Boolean).sort(function(a,b){return b.length-a.length;});}
+function strip(name,list){   /* only a word at the START of the name, with the dash or colon after it */
+  var out=tidy(name),again=true;
+  while(again){again=false;list.forEach(function(w){
+    var m=out.match(new RegExp("^"+w.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")+"(?![A-Za-z0-9])[\\s\\-–—:]*","i"));
+    if(m&&tidy(out.slice(m[0].length))){out=tidy(out.slice(m[0].length));again=true;}
+  });}
+  return out;
+}
+var box=document.createElement("div");box.id="poNames";box.setAttribute("role","dialog");box.setAttribute("aria-label","Edit names");
+box.innerHTML='<div class="win"><div class="top"><span>✏️ Edit names</span><button type="button" class="ghost sm" data-n="close">Close</button></div><div class="in">'+
+ '<div class="field"><label class="l" for="poNmWords">Words to take off the front of a name (separate with commas)</label><input type="text" id="poNmWords"></div>'+
+ '<button type="button" class="ghost sm" data-n="strip">Take these words off</button> <button type="button" class="ghost sm" data-n="undo" id="poNmUndo">Undo last save</button>'+
+ '<div class="note" id="poNmNote"></div><div class="field"><label class="l" for="poNmFind">Find a name</label><input type="search" id="poNmFind"></div><div id="poNmList"></div></div>'+
+ '<div class="bar"><button type="button" class="primary" data-n="save" id="poNmSave">Save changed names</button></div></div>';
+document.body.appendChild(box);
+var btn=document.createElement("button");btn.type="button";btn.className="ghost sm";btn.id="poNamesBtn";btn.textContent="✏️ Edit names";imp.parentNode.appendChild(btn);
+function inputs(){return Array.prototype.slice.call($("poNmList").querySelectorAll("input"));}
+function changed(){return inputs().filter(function(i){return tidy(i.value)!==tidy(i.getAttribute("data-was"));});}
+function mark(){
+  inputs().forEach(function(i){i.parentNode.classList.toggle("ch",tidy(i.value)!==tidy(i.getAttribute("data-was")));});
+  var n=changed().length;$("poNmSave").textContent=n?"Save "+n+" changed name"+(n>1?"s":""):"Save changed names";$("poNmSave").disabled=!n;
+}
+function paint(){
+  var D=C.data();
+  $("poNmList").innerHTML=(D.contacts||[]).slice().sort(function(a,b){return String(a.name).localeCompare(String(b.name));}).map(function(c){
+    return '<div class="rowN"><input type="text" aria-label="Name" data-id="'+E(c.id)+'" data-was="'+E(c.name)+'" value="'+E(c.name)+'"><small>'+E([c.name,c.phone,c.email].filter(Boolean).join(" · "))+'</small></div>';}).join("")||'<div class="note">No contacts saved.</div>';
+  $("poNmUndo").style.display=(D.settings.lastRename||[]).length?"":"none";mark();
+}
+function open(){
+  var s=C.data().settings;$("poNmWords").value=s.nameWords==null?"Neighbor, Security":s.nameWords;
+  $("poNmFind").value="";$("poNmNote").textContent="";paint();box.classList.add("on");box.scrollTop=0;
+}
+/* the same person elsewhere is found by name, so a new name goes there too */
+function carry(D,changes){
+  var map={};changes.forEach(function(x){map[x.old]=x.now;});
+  var has=function(n){return Object.prototype.hasOwnProperty.call(map,n);};
+  function tail(title,sep,end,old,now){var a=sep+old+end;return String(title).slice(-a.length)===a?String(title).slice(0,-a.length)+sep+now+end:title;}
+  (D.events||[]).forEach(function(ev){
+    var l=ev.linkCall;if(l&&has(l.name)){var old=l.name;ev.title=tail(ev.title,"(",")",old,map[old]);if(ev.notes)ev.notes=String(ev.notes).split("Reminder call to "+old+" at").join("Reminder call to "+map[old]+" at");l.name=map[old];}
+  });
+  var R=null;try{R=JSON.parse(localStorage.getItem("po_rides_v1")||"null");}catch(e){}
+  if(!R)return;
+  var touched=false;
+  (R.appts||[]).concat(R.rides||[]).forEach(function(x){
+    if(!has(x.rider))return;var old=x.rider;x.rider=map[old];touched=true;
+    (D.events||[]).forEach(function(ev){if(ev.id==="po_"+x.id||ev.id==="po_"+x.id+"_r")ev.title=tail(ev.title," — ","",old,x.rider);});
+  });
+  if(touched)localStorage.setItem("po_rides_v1",JSON.stringify(R));
+}
+function apply(list,remember){   /* list: [{id,now}] */
+  var D=C.data(),done=[];
+  list.forEach(function(x){var c=(D.contacts||[]).filter(function(y){return y.id===x.id;})[0];if(!c||c.name===x.now)return;done.push({id:c.id,old:c.name,now:x.now});c.name=x.now;});
+  carry(D,done);
+  D.settings.lastRename=remember?done:[];D.settings.nameWords=$("poNmWords").value;
+  C.save();C.renderContacts();C.refresh();paint();return done.length;
+}
+function save(){
+  var list=changed().map(function(i){return {id:i.getAttribute("data-id"),now:tidy(i.value),input:i};});
+  if(!list.length)return;
+  var empty=list.filter(function(x){return !x.now;})[0];if(empty){C.toast("A name cannot be empty.","bad");empty.input.focus();return;}
+  var count={};inputs().forEach(function(i){var k=low(i.value);count[k]=(count[k]||0)+1;});
+  var twin=list.filter(function(x){return count[low(x.now)]>1;})[0];
+  if(twin){C.toast("Two contacts would be named “"+twin.now+"”. Make them different first.","bad",8000);$("poNmFind").value="";filter();twin.input.focus();return;}
+  if(!confirm("Rename "+list.length+" contact(s)?"))return;
+  var n=apply(list,true);C.toast(n+" name(s) saved.","good");
+}
+function filter(){var q=low($("poNmFind").value);Array.prototype.forEach.call($("poNmList").querySelectorAll(".rowN"),function(r){r.style.display=!q||low(r.textContent+" "+r.querySelector("input").value).indexOf(q)>=0?"":"none";});}
+btn.onclick=open;
+$("poNmFind").oninput=filter;
+$("poNmList").addEventListener("input",mark);
+box.addEventListener("click",function(e){
+  var b=e.target.closest("button[data-n]");if(!b)return;var what=b.getAttribute("data-n");
+  if(what==="close"){if(!changed().length||confirm("Close without saving the changes?"))box.classList.remove("on");}
+  else if(what==="strip"){
+    var list=words();inputs().forEach(function(i){i.value=strip(i.value,list);});mark();
+    var n=changed().length;$("poNmNote").textContent=n?n+" name(s) changed below (green). Check them, edit any you like, then tap Save.":"No name starts with those words.";
+    var D=C.data();D.settings.nameWords=$("poNmWords").value;C.save();
+  }
+  else if(what==="save")save();
+  else if(what==="undo"){var last=C.data().settings.lastRename||[];if(last.length&&confirm("Put back the "+last.length+" name(s) from your last save?")){apply(last.map(function(x){return {id:x.id,now:x.old};}),false);C.toast("Names put back.","good");}}
+});
+})();
+</script>
 </body>
 </html>
