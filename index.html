@@ -3601,6 +3601,8 @@ if(side){new MutationObserver(inSide).observe(side,{childList:true,subtree:true}
 </script>
 <style>/* (added Dec 5, 2026) UPLOAD LINKS — its own "Email Link" tab */
 #v-uplink .card{margin:0 0 14px;border-top:5px solid #E3B23C}
+#v-uplink .poUpMailBox{background:#f4f6fa;border:1px solid #d5dce6;border-radius:8px;padding:12px}
+#v-uplink .poUpMailBox div{white-space:pre-line;margin-top:8px}
 #v-uplink select,#v-uplink input,#v-uplink textarea{width:100%;box-sizing:border-box}
 #v-uplink .poUpRow{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;border-bottom:1px solid #e3e8ef;padding:8px 0}
 #v-uplink img{max-width:100%;max-height:420px;display:block;margin:0 auto;border:1px solid #d5dce6;border-radius:8px}
@@ -3614,11 +3616,10 @@ body:has(#v-uplink.on) #printBtn{display:none}
 (function(){
 var C=window.poCore,$=function(id){return document.getElementById(id);};
 if(!C||!$("ctList"))return;
-var STORE="po_uplink_v1",REMIND=[["60","1 hour before"],["120","2 hours before"],["1440","1 day before"],["2880","2 days before"]];
+var REMIND=[["60","1 hour before"],["120","2 hours before"],["1440","1 day before"],["2880","2 days before"]];
 var links=[],open=null,blobUrl="";
 function E(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];});}
 function rd(k){try{return JSON.parse(localStorage.getItem(k))||{};}catch(e){return {};}}
-function wr(k,v){try{localStorage.setItem(k,JSON.stringify(v));}catch(e){}}
 function creds(){   /* the same server sign-in the sync already uses on this device */
   var sec=rd("myCloudHub.secrets"),own=rd("myCloudSync.v1"),hub=rd("myCloudHub.v1").settings||{};
   var url=own.url||location.origin,pw=own.pw||sec.serverPassword||hub.serverPassword;
@@ -3639,6 +3640,22 @@ function usPhone(v){   /* the numbers the reminder calls can ring: U.S., America
   if(d.length===10)d="1"+d;
   return /^1[2-9]\d{2}[2-9]\d{6}$/.test(d)?"+"+d:"";
 }
+/* ---------- the email's wording (owner asked for it to be written for him, Dec 5, 2026) ---------- */
+var SUBJECT="Send your appointment for a reminder call";
+function wording(name,from,url){
+  var why=(from||"The sender")+" sent you this link so you can send in your appointment and get a reminder phone call before it.";
+  var steps=["Open the link.","Upload a screenshot of your appointment.","Enter the phone number that should get the reminder call.","Choose when to be called, then tap Send."];
+  var once="The link works one time. It expires after you tap Send.";
+  var text="Hello "+name+",\n\n"+why+"\n\n"+steps.map(function(x,i){return (i+1)+". "+x;}).join("\n")+"\n\nSend your appointment here:\n"+url+"\n\n"+once;
+  var html='<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.55;color:#1c2733"><p>Hello '+E(name)+',</p><p>'+E(why)+'</p><ol>'+steps.map(function(x){return '<li>'+E(x)+'</li>';}).join("")+'</ol>'+
+    '<p><a href="'+E(url)+'" style="display:inline-block;background:#1b5e9e;color:#ffffff;text-decoration:none;font-weight:bold;padding:12px 22px;border-radius:8px">Send your appointment</a></p>'+
+    '<p style="font-size:13px;color:#5b6675">If the button does not open, use this link:<br><a href="'+E(url)+'">'+E(url)+'</a></p><p>'+E(once)+'</p></div>';
+  return {text:text,html:html};
+}
+function paintPreview(){
+  var c=byId($("poUpWho").value),w=wording(c?c.name:"(their name)",(C.data().settings||{}).myName,"(their one-time link)");
+  $("poUpPreview").innerHTML='<div class="poUpMailBox"><b>Subject: '+E(SUBJECT)+'</b><div>'+E(w.text)+'</div></div>';
+}
 /* ---------- window ---------- */
 var box=document.createElement("section");box.className="view";box.id="v-uplink";
 box.innerHTML='<div class="xHero"><div><h1 class="pt">Email Link</h1><div class="sub">Send a person a one-time link, then approve what they send.</div></div></div>'+
@@ -3647,8 +3664,7 @@ box.innerHTML='<div class="xHero"><div><h1 class="pt">Email Link</h1><div class=
  '<div class="card" id="poUpSend"><h3>Send an upload link</h3>'+
  '<div class="field"><label class="l" for="poUpWho">Person</label><select id="poUpWho"></select></div>'+
  '<div class="field"><label class="l" for="poUpMail">Email address</label><select id="poUpMail"></select></div>'+
- '<div class="field"><label class="l" for="poUpSubj">Subject</label><input type="text" id="poUpSubj"></div>'+
- '<div class="field"><label class="l" for="poUpMsg">Message (the link is added under your words)</label><textarea id="poUpMsg" style="min-height:90px"></textarea></div>'+
+ '<div class="field"><span class="l">What the email says (written for you, the same each time)</span><div id="poUpPreview"></div></div>'+
  '<button type="button" class="primary" data-up="send">Send link</button><div class="note" id="poUpOut"></div></div>'+
  '<div class="card"><h3>Links not used yet</h3><div id="poUpWait"></div></div>';
 $("v-reminders").parentNode.insertBefore(box,$("v-reminders").nextSibling);
@@ -3671,6 +3687,7 @@ function fillMail(mail){
   var c=byId($("poUpWho").value),m=c?mails(c):[];
   $("poUpMail").innerHTML=m.map(function(v){return '<option>'+E(v)+'</option>';}).join("");
   if(mail&&m.indexOf(mail)>=0)$("poUpMail").value=mail;
+  paintPreview();
 }
 $("poUpWho").onchange=function(){fillMail();};
 function show(personId,mail){   /* open the Email Link tab, with a person already chosen if one was clicked */
@@ -3678,8 +3695,7 @@ function show(personId,mail){   /* open the Email Link tab, with a person alread
   var tab=document.querySelector('#menu [data-tab="uplink"]');if(tab)tab.click();
 }
 function render(){   /* the tab was opened; typed words and the chosen person are kept */
-  var s=rd(STORE),want=pending;pending=null;
-  if(!$("poUpSubj").value&&!$("poUpMsg").value){$("poUpSubj").value=s.subject||"";$("poUpMsg").value=s.message||"";}
+  var want=pending;pending=null;
   if(want){$("poUpOut").textContent="";closeReview();fillWho(want.id,want.mail);}else fillWho($("poUpWho").value,$("poUpMail").value);
   refresh(true).then(function(){if(want)$("poUpSend").scrollIntoView();});
 }
@@ -3696,15 +3712,15 @@ function paintLists(){
   $("poUpWait").innerHTML=wait.length?wait.map(function(l){return '<div class="poUpRow"><div><b>'+E(l.name)+'</b><div class="note">'+E(l.email)+' · made '+E(when(l.created))+'</div></div><button type="button" class="danger sm" data-up="cancel" data-id="'+E(l.id)+'">Cancel link</button></div>';}).join(""):'<div class="empty">None.</div>';
 }
 function send(btn){
-  var c=byId($("poUpWho").value),to=$("poUpMail").value,subj=$("poUpSubj").value.trim(),msg=$("poUpMsg").value.trim(),out=$("poUpOut");
+  var c=byId($("poUpWho").value),to=$("poUpMail").value,out=$("poUpOut");
   if(!c){C.toast("Choose a person.","bad");return;}
   if(!to){C.toast("Choose an email address.","bad");return;}
-  if(!subj){C.toast("Type a subject.","bad");$("poUpSubj").focus();return;}
-  wr(STORE,{subject:subj,message:msg});btn.disabled=true;out.textContent="Sending…";
+  btn.disabled=true;out.textContent="Sending…";
   var url="",id="",st=C.data().settings||{};
   api("new",{personId:c.id,name:c.name,email:to,from:st.myName||""}).then(function(r){return r.json();}).then(function(d){
     url=d.url;id=d.link.id;
-    return C.sendEmail({to:to,toName:c.name,subject:subj,text:(msg?msg+"\n\n":"")+url});
+    var w=wording(c.name,st.myName,url);
+    return C.sendEmail({to:to,toName:c.name,subject:SUBJECT,text:w.text,html:w.html});
   }).then(function(){out.textContent="";C.toast("Link sent to "+to,"good");refresh();})
    .catch(function(e){out.textContent=url?"The email was not sent ("+e.message+"). You can copy this link and send it yourself: "+url:"Not sent: "+e.message;refresh();})
    .then(function(){btn.disabled=false;});
