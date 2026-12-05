@@ -2102,6 +2102,10 @@ window.poCore={data:function(){return D;},save:save,sendEmail:sendEmail,toast:to
   editEvent:function(id){show("reminders");evEdit(id);},
   editTask:function(id){$("tdSearch").value="";$("tdFStatus").value="all";$("tdFCat").value="";tdEditId=id;show("todo");var r=document.querySelector('#tdBody tr[data-row="'+id+'"]');if(r)r.scrollIntoView({block:"center"});},
   renderContacts:function(){renderContacts();},
+  removeItem:function(kind,id){   /* (added) same steps as the lists' own Delete buttons */
+    if(kind==="task"){D.tasks=D.tasks.filter(function(t){return t.id!==id;});clearNotified(id);save();renderTodo();}
+    else{D.events=D.events.filter(function(x){return x.id!==id;});clearNotified(id);if(evEditId===id)evClear();save();renderEvList();}
+    renderCalendar();renderMenu();toast("Deleted.");},
   refresh:function(){renderMenu();},libSave:function(f){return libSave(f);},
   extractEvents:function(f){   /* (added) the File Extractor's "dates" request for one file */
     return filesToBlocks([f]).then(function(blocks){return ai(blocks.concat([{type:"text",text:EX.events.replace("TYPES",D.settings.eventTypes.join(", ")).replace(/TODAY/g,today())}]),"You extract information from files accurately. Never invent anything that is not in the files.",8000);})
@@ -2931,6 +2935,18 @@ window.poRides={render:render,
     var b=document.querySelector('#menu [data-tab="rides"]');if(b)b.click();
     tab=isRide?"rides":"appts";editId=isRide?id:null;apEditId=isAp?id:null;render();
     var f=$(isRide?"poRider":"apTitle");if(f)f.scrollIntoView({block:"center"});return true;
+  },
+  /* (added) from the calendar: delete the ride or appointment behind an entry. null = there is none */
+  remove:function(calId){
+    var id=String(calId).replace(/^po_/,"").replace(/_r$/,""),R=load(),r=R.rides.filter(function(x){return x.id===id;})[0],a=R.appts.filter(function(x){return x.id===id;})[0];
+    if(r){
+      if(!confirm("Delete this ride?\n"+rideTitle(r)))return false;
+      R.rides=R.rides.filter(function(x){return x.id!==id;});log(R,"Ride deleted",rideTitle(r));store(R);calRemove(["po_"+id,"po_"+id+"_r"]);(r.files||[]).forEach(function(f){fx("readwrite",function(s){return s["delete"](f.id);});});if(editId===id)editId=null;
+    }else if(a){
+      if(!confirm("Delete this appointment?\n"+a.title))return false;
+      R.appts=R.appts.filter(function(x){return x.id!==id;});R.rides.forEach(function(x){if(x.appt===id)x.appt="";});log(R,"Appointment deleted",a.title+" \u00b7 "+fD(a.date));store(R);calRemove(["po_"+id]);if(apEditId===id)apEditId=null;
+    }else return null;
+    render();var m=document.querySelector("#menu button.on");if(m)m.click();return true;
   }};
 })();
 </script>
@@ -3546,6 +3562,41 @@ function take(files){
 }
 $("exFiles").addEventListener("change",function(){take(Array.from(this.files||[]));},true);   /* first, before the box is emptied */
 drop.addEventListener("drop",function(e){take(Array.from((e.dataTransfer&&e.dataTransfer.files)||[]));});
+})();
+</script>
+<script>/* (added Dec 5, 2026) DELETE buttons next to the Edit buttons of the calendar (day window, day panel, Next 14 days).
+   Asks first. A ride or appointment is deleted through the Rides section, as its own Delete does. */
+(function(){"use strict";
+var C=window.poCore,dlg=document.getElementById("ppmDay"),side=document.querySelector("#v-calendar .calside");if(!C||!C.removeItem)return;
+function find(list,id){return (list||[]).filter(function(x){return x.id===id;})[0];}
+function del(id,isTask){
+  var D=C.data();
+  if(isTask){var t=find(D.tasks,id);if(!t||!confirm("Delete the task “"+t.text+"”?"))return false;C.removeItem("task",id);return true;}
+  if(id.indexOf("po_")===0&&window.poRides&&window.poRides.remove){var r=window.poRides.remove(id);if(r!==null)return r;}
+  var e=find(D.events,id);
+  if(!e||!confirm("Delete “"+e.title+"”?"+(e.repeat&&e.repeat!=="none"?"\nThis event repeats: every date of it is deleted.":"")))return false;
+  C.removeItem("event",id);return true;
+}
+function button(fn){var b=document.createElement("button");b.type="button";b.className="danger sm poDel";b.textContent="Delete";b.addEventListener("click",function(e){e.stopPropagation();fn();});return b;}
+function inWindow(){
+  dlg.querySelectorAll(".bd>.row").forEach(function(row){
+    var edit=row.querySelector(".poEdit");if(!edit||row.querySelector(".poDel"))return;
+    var isTask=row.hasAttribute("data-task"),id=row.getAttribute(isTask?"data-task":"data-ev");
+    if(!id||id.indexOf("bd_")===0)return;   /* a birthday belongs to the contact */
+    var b=button(function(){if(del(id,isTask))dlg.close();});b.style.cssText="align-self:flex-start;flex:0 0 auto";
+    edit.insertAdjacentElement("afterend",b);
+  });
+}
+function inSide(){
+  side.querySelectorAll("[data-evedit]").forEach(function(edit){
+    var next=edit.nextElementSibling;if(next&&next.classList.contains("poDel"))return;
+    var id=edit.getAttribute("data-evedit");if(id.indexOf("bd_")===0)return;
+    var b=button(function(){del(id,false);});edit.insertAdjacentElement("afterend",b);
+  });
+}
+/* the Edit button script adds its buttons first; this one watches the same places */
+if(dlg){new MutationObserver(inWindow).observe(dlg,{childList:true,subtree:true});inWindow();}
+if(side){new MutationObserver(inSide).observe(side,{childList:true,subtree:true});inSide();}
 })();
 </script>
 </body>
