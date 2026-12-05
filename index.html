@@ -3153,5 +3153,80 @@ $("ctImport").onchange=function(){
 window.poContact={set:set,apply:apply,show:show,text:text,list:clean};
 })();
 </script>
+<script>/* (added Dec 4, 2026) Reminders & Appointments: "Find a person". Type a name, phone, email or address; picking a person
+   adds them to the call list, ticks them for the email reminder and fills an EMPTY Location with their home address.
+   Uses the existing boxes only; saved events are not changed until Save. */
+(function(){"use strict";
+var C=window.poCore,anchor=document.getElementById("poCallBox");
+if(!C||!anchor)return;
+var box=document.createElement("div");box.className="field";box.id="poFind";
+box.innerHTML='<label class="l" for="poFindIn">Find a person</label><input type="text" id="poFindIn" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="poFindList" placeholder="Name, phone, email or address"><div id="poFindList" role="listbox" style="display:none;max-height:220px;overflow:auto;border:1px solid var(--line);border-radius:6px;margin-top:4px"></div><div class="note" id="poFindMsg"></div>';
+anchor.parentNode.insertBefore(box,anchor);
+var $=function(id){return document.getElementById(id);},input=$("poFindIn"),list=$("poFindList"),found=[],at=0;
+function vals(l){return (l||[]).map(function(x){return x&&x.value;}).filter(Boolean);}
+function phones(c){return [c.phone].concat(vals(c.morePhones)).filter(Boolean);}
+function mails(c){return [c.email].concat(vals(c.moreEmails)).filter(Boolean);}
+function low(v){return String(v||"").toLowerCase().replace(/\s+/g," ");}
+function search(q){
+  var s=low(q).trim(),d=s.replace(/\D/g,""),isNum=d.length>=3&&/^[\d\s()+.\-]+$/.test(s);
+  if(!s)return [];
+  return (C.data().contacts||[]).filter(function(c){
+    if(isNum&&phones(c).some(function(p){return String(p).replace(/\D/g,"").indexOf(d)>=0;}))return true;
+    var text=low([c.name].concat(phones(c),mails(c),[c.homeAddr,c.addr]).join(" | "));
+    return text.indexOf(s)>=0;
+  }).sort(function(a,b){return String(a.name).localeCompare(String(b.name));}).slice(0,30);
+}
+function close(){list.style.display="none";input.setAttribute("aria-expanded","false");}
+function mark(){Array.prototype.forEach.call(list.children,function(r,i){r.style.background=i===at?"rgba(100,130,170,.18)":"";r.setAttribute("aria-selected",i===at?"true":"false");});if(list.children[at])list.children[at].scrollIntoView({block:"nearest"});}
+function draw(){
+  found=search(input.value);at=0;list.textContent="";
+  if(!input.value.trim()){close();return;}
+  if(!found.length){var n=document.createElement("div");n.className="note";n.style.padding="8px 10px";n.textContent="No contact matches.";list.appendChild(n);}
+  found.forEach(function(c,i){
+    var r=document.createElement("div");r.setAttribute("role","option");r.dataset.i=i;r.style.cssText="padding:8px 10px;cursor:pointer;border-bottom:1px solid var(--line)";
+    var b=document.createElement("b");b.textContent=c.name;r.appendChild(b);
+    [phones(c).join(" · "),mails(c).join(" · "),String(c.homeAddr||c.addr||"").replace(/\n+/g,", ")].filter(Boolean).forEach(function(t){var x=document.createElement("div");x.className="note";x.textContent=t;r.appendChild(x);});
+    list.appendChild(r);
+  });
+  list.style.display="";input.setAttribute("aria-expanded","true");if(found.length)mark();
+}
+function tickEmail(c){
+  var others=$("evEmailOthers");
+  if(!others.checked){others.checked=true;others.dispatchEvent(new Event("change"));}
+  var host=$("evPicker"),q=host.querySelector(".pk-top input"),g=host.querySelector(".pk-top select");
+  if(!q)return false;
+  g.value="";g.dispatchEvent(new Event("change"));q.value="";q.dispatchEvent(new Event("input"));
+  var i=Array.prototype.filter.call(host.querySelectorAll("input[data-id]"),function(x){return x.getAttribute("data-id")===c.id;})[0];
+  if(!i)return false;
+  if(!i.checked)i.click();
+  return true;
+}
+function pick(c){
+  var done=[],not=[];
+  if(String(c.phone||"").trim()&&window.poCall){var ids=window.poCall.get();if(ids.indexOf(c.id)<0)window.poCall.set(ids.concat(c.id));done.push("added to reminder call ("+c.phone+")");}else not.push("no main phone number, so no call");
+  if(String(c.email||"").trim()&&tickEmail(c))done.push("ticked for email ("+c.email+")");else not.push("no main email, so no email");
+  var loc=$("evLoc");
+  if(!String(c.homeAddr||"").trim())not.push("no home address saved");
+  else if(loc.value.trim())not.push("Location already has text, left as it is");
+  else{loc.value=String(c.homeAddr).trim().replace(/\s*\n+\s*/g,", ");done.push("home address put in Location");}
+  $("poFindMsg").textContent=c.name+": "+done.concat(not).join("; ")+".";
+  input.value="";close();
+}
+input.addEventListener("input",function(){$("poFindMsg").textContent="";draw();});
+input.addEventListener("keydown",function(e){
+  if(e.key==="Escape"){close();return;}
+  if(list.style.display==="none"||!found.length)return;
+  if(e.key==="ArrowDown"||e.key==="ArrowUp"){e.preventDefault();at=(at+(e.key==="ArrowDown"?1:found.length-1))%found.length;mark();}
+  else if(e.key==="Enter"){e.preventDefault();pick(found[at]);}
+});
+list.addEventListener("mousedown",function(e){e.preventDefault();});
+list.addEventListener("click",function(e){var r=e.target.closest("[data-i]");if(r)pick(found[+r.dataset.i]);});
+input.addEventListener("blur",close);
+/* start empty whenever the form is cleared or another event is opened */
+function reset(){input.value="";$("poFindMsg").textContent="";close();}
+["evSave","evCancel"].forEach(function(i){$(i).addEventListener("click",function(){setTimeout(function(){if(!$("evTitle").value)reset();},0);});});
+$("evList").addEventListener("click",reset);
+})();
+</script>
 </body>
 </html>
