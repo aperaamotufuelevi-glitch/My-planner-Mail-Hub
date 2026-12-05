@@ -3803,5 +3803,143 @@ setTimeout(function(){refresh();},2500);
 setInterval(function(){if(!document.hidden)refresh();},60000);
 })();
 </script>
+<style>/* (added Dec 5, 2026) ONE PERSON'S LIST */
+#poOne{display:none;position:fixed;inset:0;z-index:2000;background:rgba(10,20,35,.55);padding:20px 10px;overflow:auto}
+#poOne.on{display:block}
+#poOne .card{max-width:760px;margin:0 auto 14px;border-top:5px solid #E3B23C}
+#poOne .poOneClose{display:flex;justify-content:flex-end;max-width:760px;margin:0 auto 8px}
+#poOne select{width:100%;box-sizing:border-box}
+#poOne .it2{border-bottom:1px solid #e3e8ef;padding:9px 0}
+#poOnePrint{display:none}
+@media print{
+  body.poOneOn>*:not(#poOnePrint){display:none!important}
+  body.poOneOn{background:#fff!important;margin:0!important;padding:0!important}
+  body.poOneOn>#poOnePrint{display:block!important;color:#111;font:11pt/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+  #poOnePrint h1{font-size:17pt;margin:0 0 2pt;color:#14324F}
+  #poOnePrint .sub{color:#555;margin:0 0 10pt;border-bottom:2pt solid #14324F;padding-bottom:6pt}
+  #poOnePrint table{width:100%;border-collapse:collapse}
+  #poOnePrint th,#poOnePrint td{border:1px solid #bbb;padding:5pt 6pt;text-align:left;vertical-align:top;overflow-wrap:anywhere}
+  #poOnePrint thead{display:table-header-group}
+  #poOnePrint tr{break-inside:avoid}
+}
+</style>
+<script>/* (added Dec 5, 2026) ONE PERSON'S LIST: pick a person, see only what belongs to them, print or save only that.
+   Belongs = their appointments (upload link, Rides appointments and rides in their name), events where they are on the call list,
+   events where they are picked for the reminder email. Notes are never shown or printed. Reads only; saves nothing. */
+(function(){
+var C=window.poCore,$=function(id){return document.getElementById(id);};
+if(!C||!$("ctList"))return;
+function E(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];});}
+function rides(){var r={};try{r=JSON.parse(localStorage.getItem("po_rides_v1"))||{};}catch(e){}return {rides:r.rides||[],appts:r.appts||[]};}
+function low(v){return String(v||"").trim().toLowerCase();}
+function iso(d){return d.getFullYear()+"-"+("0"+(d.getMonth()+1)).slice(-2)+"-"+("0"+d.getDate()).slice(-2);}
+function day(s){var p=String(s).split("-");return new Date(+p[0],+p[1]-1,+p[2]);}
+function fDay(s){var d=day(s);return isNaN(d)?s:d.toLocaleDateString(undefined,{weekday:"short",month:"short",day:"numeric",year:"numeric"});}
+function fTime(t){var m=/^(\d{1,2}):(\d{2})/.exec(t||"");if(!m)return "";var h=+m[1];return ((h%12)||12)+":"+m[2]+(h<12?" AM":" PM");}
+function nth(ev,n){   /* the n-th date of a repeating event */
+  var d=day(ev.date),r=ev.repeat;
+  if(r==="daily")d.setDate(d.getDate()+n);else if(r==="weekly")d.setDate(d.getDate()+7*n);
+  else{var m=r==="monthly"?n:12*n,want=d.getDate();d.setDate(1);d.setMonth(d.getMonth()+m);d.setDate(Math.min(want,new Date(d.getFullYear(),d.getMonth()+1,0).getDate()));}
+  return iso(d);
+}
+/* which date to show for an event: next one (upcoming), latest one (past), first one (all); null = not in this view */
+function pick(ev,when,today){
+  if(!ev.date)return null;
+  var rep=ev.repeat&&ev.repeat!=="none";
+  if(when==="all")return ev.date;
+  if(!rep){var last=ev.date;return (when==="up")===(last>=today)?ev.date:null;}
+  var prev=null,until=ev.until||"9999-12-31";
+  for(var n=0;n<40000;n++){var d=nth(ev,n);if(d>until)break;if(d>=today){if(when==="up")return d;break;}prev=d;}
+  return when==="past"?prev:null;
+}
+function people(){
+  var out=(C.data().contacts||[]).filter(function(c){return c.name;}).map(function(c){return {key:"c:"+c.id,name:c.name,c:c};});
+  var seen={};out.forEach(function(p){seen[low(p.name)]=1;});
+  var R=rides();R.appts.concat(R.rides).forEach(function(x){var n=String(x.rider||"").trim();if(n&&n!=="Me"&&!seen[low(n)]){seen[low(n)]=1;out.push({key:"n:"+n,name:n,c:null});}});
+  return out.sort(function(a,b){return a.name.localeCompare(b.name);});
+}
+function belonging(p,when){
+  var D=C.data(),R=rides(),c=p.c,today=iso(new Date()),out=[],name=low(p.name),used={};
+  var mails=c?[c.email].concat((c.moreEmails||[]).map(function(x){return x&&x.value;})).filter(Boolean).map(low):[];
+  function add(date,time,end,title,place,status,repeat){out.push({date:date,time:time||"",end:end||"",title:title||"",place:place||"",status:status||"",repeat:repeat&&repeat!=="none"?repeat:""});}
+  function once(date){return when==="all"||(when==="up")===(date>=today);}
+  R.appts.forEach(function(a){if(low(a.rider)!==name)return;used["po_"+a.id]=1;if(a.date&&once(a.date))add(a.date,a.time,"",a.title||a.type,a.location,a.status);});
+  R.rides.forEach(function(r){
+    if(low(r.rider)!==name)return;used["po_"+r.id]=1;used["po_"+r.id+"_r"]=1;
+    if(r.date&&once(r.date))add(r.date,r.pickup,"","Ride: "+(r.type||""),[r.from,r.to].filter(Boolean).join(" to "),r.status);
+    var back=r.rdate||r.date;
+    if(r.round&&r.rpickup&&back&&once(back))add(back,r.rpickup,"","Return ride: "+(r.type||""),[r.to,r.from].filter(Boolean).join(" to "),r.status);
+  });
+  (D.events||[]).forEach(function(ev){
+    if(used[ev.id])return;
+    var theirs=!!(ev.linkCall&&low(ev.linkCall.name)===name);
+    if(!theirs&&c)theirs=(ev.callPeople||[]).indexOf(c.id)>=0||
+      !!(ev.emailOthers&&((ev.people||[]).indexOf(c.id)>=0||String(ev.extra||"").toLowerCase().split(/[,;\s<>]+/).some(function(m){return mails.indexOf(m)>=0;})));
+    if(!theirs)return;
+    var d=pick(ev,when,today);if(!d)return;
+    var title=String(ev.title||""),tail=ev.linkCall?" ("+ev.linkCall.name+")":"";
+    if(tail&&title.slice(-tail.length)===tail)title=title.slice(0,-tail.length);
+    add(d,ev.allDay?"":ev.time,ev.allDay?"":ev.endTime,title,ev.location,ev.status,ev.repeat);
+  });
+  out.sort(function(a,b){return (a.date+(a.time||"")).localeCompare(b.date+(b.time||""));});
+  if(when==="past")out.reverse();
+  return out;
+}
+function timeWords(x){return x.time?fTime(x.time)+(x.end?" to "+fTime(x.end):""):"All day";}
+function repWords(x,when){return x.repeat?"Repeats "+x.repeat+(when==="all"?" from this date":""):"";}
+var LABEL={up:"Upcoming",past:"Past",all:"All dates"};
+var box=document.createElement("div");box.id="poOne";box.setAttribute("role","dialog");box.setAttribute("aria-label","One person's list");
+box.innerHTML='<div class="poOneClose"><button type="button" class="ghost" id="poOneX">Close</button></div><div class="card"><h3>One person’s list</h3>'+
+ '<div class="field"><label class="l" for="poOneWho">Person</label><select id="poOneWho"></select></div>'+
+ '<div class="field"><label class="l" for="poOneWhen">Dates</label><select id="poOneWhen"><option value="up">Upcoming</option><option value="past">Past</option><option value="all">All</option></select></div>'+
+ '<button type="button" class="primary" id="poOneGo">🖨 Print / PDF</button><div id="poOneList"></div></div>';
+document.body.appendChild(box);
+var sheet=document.createElement("div");sheet.id="poOnePrint";document.body.appendChild(sheet);
+function current(){var k=$("poOneWho").value;return people().filter(function(p){return p.key===k;})[0];}
+function draw(){
+  var p=current(),when=$("poOneWhen").value,list=p?belonging(p,when):[];
+  $("poOneGo").disabled=!list.length;
+  $("poOneList").innerHTML=!p?'<div class="empty">Choose a person.</div>':!list.length?'<div class="empty">Nothing found for '+E(p.name)+'.</div>':
+    '<div class="note">'+list.length+' item(s) for '+E(p.name)+'</div>'+list.map(function(x){
+      return '<div class="it2"><b>'+E(fDay(x.date))+' · '+E(timeWords(x))+'</b><div>'+E(x.title)+(x.status?' <span class="pill">'+E(x.status)+'</span>':"")+'</div>'+
+        (x.place?'<div class="note">'+E(x.place)+'</div>':"")+(x.repeat?'<div class="note">'+E(repWords(x,when))+'</div>':"")+'</div>';}).join("");
+}
+function open(key){
+  $("poOneWho").innerHTML='<option value="">Choose a person…</option>'+people().map(function(p){return '<option value="'+E(p.key)+'">'+E(p.name)+'</option>';}).join("");
+  $("poOneWho").value=key||"";$("poOneWhen").value="up";draw();box.classList.add("on");box.scrollTop=0;
+}
+var oldTitle=null;
+function clear(){document.body.classList.remove("poOneOn");sheet.innerHTML="";if(oldTitle!==null){document.title=oldTitle;oldTitle=null;}}
+function print(){
+  var p=current(),when=$("poOneWhen").value,list=p?belonging(p,when):[];
+  if(!list.length)return;
+  sheet.innerHTML='<h1>'+E(p.name)+'</h1><div class="sub">Appointments and reminders · '+LABEL[when]+' · Printed '+E(new Date().toLocaleDateString(undefined,{month:"long",day:"numeric",year:"numeric"}))+'</div>'+
+    '<table><thead><tr><th>Date</th><th>Time</th><th>What</th><th>Location</th><th>Status</th></tr></thead><tbody>'+list.map(function(x){
+      return '<tr><td>'+E(fDay(x.date))+'</td><td>'+E(timeWords(x))+'</td><td>'+E(x.title)+(x.repeat?'<br><small>'+E(repWords(x,when))+'</small>':"")+'</td><td>'+E(x.place)+'</td><td>'+E(x.status)+'</td></tr>';}).join("")+'</tbody></table>';
+  oldTitle=document.title;document.title=p.name+" appointments";
+  document.body.classList.add("poOneOn");window.print();
+}
+window.addEventListener("afterprint",clear);
+/* leaving the print view some other way (phones do not always say when printing ends) */
+box.addEventListener("pointerdown",function(){if(document.body.classList.contains("poOneOn"))clear();},true);
+$("poOneWho").onchange=draw;$("poOneWhen").onchange=draw;$("poOneGo").onclick=print;
+$("poOneX").onclick=function(){box.classList.remove("on");clear();};
+function addButton(){
+  var h=document.querySelector("#v-reminders .rmHero");if(!h||$("poOneBtn"))return;
+  var b=document.createElement("button");b.type="button";b.id="poOneBtn";b.textContent="👤 Person’s list";b.onclick=function(){open();};(h.lastElementChild||h).appendChild(b);
+}
+function decorate(){
+  Array.prototype.forEach.call(document.querySelectorAll("#ctList .it"),function(row){
+    if(row.getAttribute("data-poone"))return;row.setAttribute("data-poone","1");
+    var tick=row.querySelector("[data-csel]"),act=row.querySelector(".mact");if(!tick||!act)return;
+    var b=document.createElement("button");b.type="button";b.className="ghost sm";b.setAttribute("data-onelist",tick.getAttribute("data-csel"));b.textContent="📄 Their list";
+    act.insertBefore(b,act.querySelector("[data-cdel]"));
+  });
+}
+$("ctList").addEventListener("click",function(e){var t=e.target.closest("[data-onelist]");if(t)open("c:"+t.getAttribute("data-onelist"));});
+new MutationObserver(decorate).observe($("ctList"),{childList:true});decorate();
+addButton();setTimeout(addButton,800);
+})();
+</script>
 </body>
 </html>
