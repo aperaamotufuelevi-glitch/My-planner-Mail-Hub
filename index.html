@@ -3613,6 +3613,10 @@ if(side){new MutationObserver(inSide).observe(side,{childList:true,subtree:true}
 #ctList .tt,#ctList .poUpEmail{cursor:pointer}
 #ctList .poUpEmail{text-decoration:underline}
 body:has(#v-uplink.on) #printBtn{display:none}
+/* (added Dec 5, 2026) text or copy the link */
+#v-uplink .poUpTxt{border-top:2px solid #E3B23C;margin-top:16px;padding-top:12px}
+#v-uplink .poUpBtns{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+#v-uplink #poUpSms{display:inline-block;background:#1b7f4b;color:#fff;text-decoration:none;font-weight:700;border-radius:8px;padding:9px 18px}
 </style>
 <script>/* (added Dec 5, 2026) UPLOAD LINKS: email a person a one-time link; they upload a screenshot of their appointment and their phone number;
    the owner checks it here and approves. The event then goes on the Calendar and the reminder call goes to that person only.
@@ -3660,6 +3664,39 @@ function paintPreview(){
   var c=byId($("poUpWho").value),w=wording(c?c.name:"(their name)",(C.data().settings||{}).myName,"(their one-time link)");
   $("poUpPreview").innerHTML='<div class="poUpMailBox"><b>Subject: '+E(SUBJECT)+'</b><div>'+E(w.text)+'</div></div>';
 }
+/* ---------- text it or copy it (added Dec 5, 2026): sent from the owner's own phone ---------- */
+var made=null;
+function tels(c){return [{label:"Main",value:c.phone}].concat(c.morePhones||[]).filter(function(x){return x&&String(x.value||"").trim();});}
+function smsText(name,from,url){
+  return "Hello "+name+", "+(from||"the sender")+" sent you this link so you can send in your appointments and get a reminder phone call before each one. Open it, upload screenshots of your appointments, enter the phone number for the calls, choose when to be called, then tap Send. The link works one time. It expires after you tap Send.\n"+url;
+}
+function fillTel(){
+  var id=$("poUpWho").value,c=byId(id),old=$("poUpTel").value,list=c?tels(c):[];
+  $("poUpTel").innerHTML=list.map(function(x){return '<option value="'+E(x.value)+'">'+E((x.label||"Phone")+": "+x.value)+'</option>';}).join("")+'<option value="">I will pick the person in my messages</option>';
+  if(old&&list.some(function(x){return x.value===old;}))$("poUpTel").value=old;
+  if(!made||made.id!==id){made=null;$("poUpReady").style.display="none";$("poUpTxtOut").textContent="";}else paintSms();
+}
+function paintSms(){
+  var n=$("poUpTel").value,to=usPhone(n)||String(n).replace(/[^\d+]/g,""),sep=/iP(hone|ad|od)/.test(navigator.userAgent)?"&":"?";
+  $("poUpSms").href="sms:"+to+sep+"body="+encodeURIComponent(made.text);
+}
+function make(btn){
+  var c=byId($("poUpWho").value),out=$("poUpTxtOut");
+  if(!c){C.toast("Choose a person.","bad");return;}
+  btn.disabled=true;out.textContent="Making the link…";
+  var st=C.data().settings||{},n=$("poUpTel").value;
+  api("new",{personId:c.id,name:c.name,email:n?"Text: "+n:"Link to copy",from:st.myName||""}).then(function(r){return r.json();}).then(function(d){
+    made={id:c.id,url:d.url,text:smsText(c.name,st.myName,d.url)};
+    $("poUpLink").value=made.url;$("poUpSmsText").textContent=made.text;$("poUpReady").style.display="";paintSms();
+    out.textContent="Ready. This link is for "+c.name+" only.";refresh();
+  }).catch(function(e){out.textContent="Not made: "+e.message;}).then(function(){btn.disabled=false;});
+}
+function copy(value,what){
+  function old(){var f=document.createElement("textarea");f.value=value;f.setAttribute("readonly","");f.style.cssText="position:fixed;left:-999px;top:0";document.body.appendChild(f);f.select();
+    var ok=false;try{ok=document.execCommand("copy");}catch(e){}f.remove();
+    C.toast(ok?what+" copied.":"It could not be copied. Press and hold the words to copy them.",ok?"good":"bad");}
+  if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(value).then(function(){C.toast(what+" copied.","good");},old);else old();
+}
 /* ---------- window ---------- */
 var box=document.createElement("section");box.className="view";box.id="v-uplink";
 box.innerHTML='<div class="xHero"><div><h1 class="pt">Email Link</h1><div class="sub">Send a person a one-time link, then approve what they send.</div></div></div>'+
@@ -3669,7 +3706,13 @@ box.innerHTML='<div class="xHero"><div><h1 class="pt">Email Link</h1><div class=
  '<div class="field"><label class="l" for="poUpWho">Person</label><select id="poUpWho"></select></div>'+
  '<div class="field"><label class="l" for="poUpMail">Email address</label><select id="poUpMail"></select></div>'+
  '<div class="field"><span class="l">What the email says (written for you, the same each time)</span><div id="poUpPreview"></div></div>'+
- '<button type="button" class="primary" data-up="send">Send link</button><div class="note" id="poUpOut"></div></div>'+
+ '<button type="button" class="primary" data-up="send">Send link</button><div class="note" id="poUpOut"></div>'+
+ '<div class="poUpTxt"><h3>Or text it or copy it</h3>'+
+ '<div class="field"><label class="l" for="poUpTel">Phone number to text</label><select id="poUpTel"></select></div>'+
+ '<button type="button" class="primary" data-up="make">Get the link</button><div class="note" id="poUpTxtOut"></div>'+
+ '<div id="poUpReady" style="display:none"><div class="field"><label class="l" for="poUpLink">Link</label><input type="text" id="poUpLink" readonly></div>'+
+ '<div class="field"><span class="l">What the text message says</span><div class="poUpMailBox"><div id="poUpSmsText" style="overflow-wrap:anywhere"></div></div></div>'+
+ '<div class="poUpBtns"><a id="poUpSms" href="sms:">Text it</a><button type="button" class="primary" data-up="copylink">Copy link</button><button type="button" class="ghost" data-up="copymsg">Copy message</button></div></div></div></div>'+
  '<div class="card"><h3>Links not used yet</h3><div id="poUpWait"></div></div>';
 $("v-reminders").parentNode.insertBefore(box,$("v-reminders").nextSibling);
 var btns=[],pending=null;
@@ -3683,7 +3726,7 @@ function addButton(){
   b.onclick=function(){show();};paintBadge();
 }
 function fillWho(id,mail){
-  var list=contacts().filter(function(c){return mails(c).length;});
+  var list=contacts().filter(function(c){return mails(c).length||tels(c).length;});
   $("poUpWho").innerHTML='<option value="">Choose a person…</option>'+list.map(function(c){return '<option value="'+E(c.id)+'">'+E(c.name)+'</option>';}).join("");
   $("poUpWho").value=id||"";fillMail(mail);
 }
@@ -3691,9 +3734,10 @@ function fillMail(mail){
   var c=byId($("poUpWho").value),m=c?mails(c):[];
   $("poUpMail").innerHTML=m.map(function(v){return '<option>'+E(v)+'</option>';}).join("");
   if(mail&&m.indexOf(mail)>=0)$("poUpMail").value=mail;
-  paintPreview();
+  paintPreview();fillTel();
 }
 $("poUpWho").onchange=function(){fillMail();};
+$("poUpTel").onchange=function(){if(made)paintSms();};
 function show(personId,mail){   /* open the Email Link tab, with a person already chosen if one was clicked */
   if(personId){var c=byId(personId);if(c&&!mails(c).length){C.toast(c.name+" has no email saved.","bad");return;}pending={id:personId,mail:mail};}
   var tab=document.querySelector('#menu [data-tab="uplink"]');if(tab)tab.click();
@@ -3819,6 +3863,9 @@ box.addEventListener("click",function(e){
   var b=e.target.closest("button[data-up]");if(!b)return;
   var what=b.getAttribute("data-up"),id=b.getAttribute("data-id");
   if(what==="send")send(b);
+  else if(what==="make")make(b);
+  else if(what==="copylink"){if(made)copy(made.url,"Link");}
+  else if(what==="copymsg"){if(made)copy(made.text,"Message");}
   else if(what==="review")review(id);
   else if(what==="approve")approve(b);
   else if(what==="more"){if(open)addItem(open,{},0);}
