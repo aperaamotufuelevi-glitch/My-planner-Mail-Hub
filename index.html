@@ -3606,6 +3606,10 @@ if(side){new MutationObserver(inSide).observe(side,{childList:true,subtree:true}
 #v-uplink select,#v-uplink input,#v-uplink textarea{width:100%;box-sizing:border-box}
 #v-uplink .poUpRow{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;border-bottom:1px solid #e3e8ef;padding:8px 0}
 #v-uplink img{max-width:100%;max-height:420px;display:block;margin:0 auto;border:1px solid #d5dce6;border-radius:8px}
+#v-uplink .poUpPic{margin-bottom:10px}
+#v-uplink .poUpItem{border:2px solid #d5dce6;border-radius:10px;padding:12px;margin:12px 0}
+#v-uplink .poUpTick{display:flex;gap:8px;align-items:center;margin-bottom:8px}
+#v-uplink .poUpTick input{width:auto}
 #ctList .tt,#ctList .poUpEmail{cursor:pointer}
 #ctList .poUpEmail{text-decoration:underline}
 body:has(#v-uplink.on) #printBtn{display:none}
@@ -3617,7 +3621,7 @@ body:has(#v-uplink.on) #printBtn{display:none}
 var C=window.poCore,$=function(id){return document.getElementById(id);};
 if(!C||!$("ctList"))return;
 var REMIND=[["60","1 hour before"],["120","2 hours before"],["1440","1 day before"],["2880","2 days before"]];
-var links=[],open=null,blobUrl="";
+var links=[],open=null;
 function E(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];});}
 function rd(k){try{return JSON.parse(localStorage.getItem(k))||{};}catch(e){return {};}}
 function creds(){   /* the same server sign-in the sync already uses on this device */
@@ -3641,14 +3645,14 @@ function usPhone(v){   /* the numbers the reminder calls can ring: U.S., America
   return /^1[2-9]\d{2}[2-9]\d{6}$/.test(d)?"+"+d:"";
 }
 /* ---------- the email's wording (owner asked for it to be written for him, Dec 5, 2026) ---------- */
-var SUBJECT="Send your appointment for a reminder call";
+var SUBJECT="Send your appointments for reminder calls";
 function wording(name,from,url){
-  var why=(from||"The sender")+" sent you this link so you can send in your appointment and get a reminder phone call before it.";
-  var steps=["Open the link.","Upload a screenshot of your appointment.","Enter the phone number that should get the reminder call.","Choose when to be called, then tap Send."];
+  var why=(from||"The sender")+" sent you this link so you can send in your appointments and get a reminder phone call before each one.";
+  var steps=["Open the link.","Upload screenshots of your appointments. You can add as many as you need.","Enter the phone number that should get the reminder calls.","Choose when to be called, then tap Send."];
   var once="The link works one time. It expires after you tap Send.";
-  var text="Hello "+name+",\n\n"+why+"\n\n"+steps.map(function(x,i){return (i+1)+". "+x;}).join("\n")+"\n\nSend your appointment here:\n"+url+"\n\n"+once;
+  var text="Hello "+name+",\n\n"+why+"\n\n"+steps.map(function(x,i){return (i+1)+". "+x;}).join("\n")+"\n\nSend your appointments here:\n"+url+"\n\n"+once;
   var html='<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.55;color:#1c2733"><p>Hello '+E(name)+',</p><p>'+E(why)+'</p><ol>'+steps.map(function(x){return '<li>'+E(x)+'</li>';}).join("")+'</ol>'+
-    '<p><a href="'+E(url)+'" style="display:inline-block;background:#1b5e9e;color:#ffffff;text-decoration:none;font-weight:bold;padding:12px 22px;border-radius:8px">Send your appointment</a></p>'+
+    '<p><a href="'+E(url)+'" style="display:inline-block;background:#1b5e9e;color:#ffffff;text-decoration:none;font-weight:bold;padding:12px 22px;border-radius:8px">Send your appointments</a></p>'+
     '<p style="font-size:13px;color:#5b6675">If the button does not open, use this link:<br><a href="'+E(url)+'">'+E(url)+'</a></p><p>'+E(once)+'</p></div>';
   return {text:text,html:html};
 }
@@ -3708,7 +3712,7 @@ function refresh(loud){
 function when(t){return new Date(t).toLocaleString(undefined,{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"});}
 function paintLists(){
   var got=links.filter(function(l){return l.state==="received";}),wait=links.filter(function(l){return l.state==="waiting";});
-  $("poUpGot").innerHTML=got.length?got.map(function(l){return '<div class="poUpRow"><div><b>'+E(l.name)+'</b><div class="note">Received '+E(when(l.receivedAt))+' · '+E(l.phone)+'</div></div><button type="button" class="primary sm" data-up="review" data-id="'+E(l.id)+'">Review</button></div>';}).join(""):'<div class="empty">Nothing waiting.</div>';
+  $("poUpGot").innerHTML=got.length?got.map(function(l){return '<div class="poUpRow"><div><b>'+E(l.name)+'</b><div class="note">Received '+E(when(l.receivedAt))+' · '+E(l.phone)+(l.files&&l.files.length>1?' · '+l.files.length+' files':'')+'</div></div><button type="button" class="primary sm" data-up="review" data-id="'+E(l.id)+'">Review</button></div>';}).join(""):'<div class="empty">Nothing waiting.</div>';
   $("poUpWait").innerHTML=wait.length?wait.map(function(l){return '<div class="poUpRow"><div><b>'+E(l.name)+'</b><div class="note">'+E(l.email)+' · made '+E(when(l.created))+'</div></div><button type="button" class="danger sm" data-up="cancel" data-id="'+E(l.id)+'">Cancel link</button></div>';}).join(""):'<div class="empty">None.</div>';
 }
 function send(btn){
@@ -3726,65 +3730,89 @@ function send(btn){
    .then(function(){btn.disabled=false;});
 }
 /* ---------- review and approve ---------- */
-function closeReview(){open=null;if(blobUrl){URL.revokeObjectURL(blobUrl);blobUrl="";}$("poUpReview").style.display="none";$("poUpReview").innerHTML="";}
+function closeReview(){if(open)open.urls.forEach(function(u){URL.revokeObjectURL(u);});open=null;$("poUpReview").style.display="none";$("poUpReview").innerHTML="";}
 function field(id,label,html){return '<div class="field"><label class="l" for="'+id+'">'+label+'</label>'+html+'</div>';}
+function types(){return (C.data().settings||{}).eventTypes||["Appointment"];}
+/* one appointment to check; x is what was read from a file (or empty) */
+function addItem(me,x,from,note){
+  var n=++me.count,k=function(f){return "poUp"+f+n;},d=document.createElement("div");d.className="poUpItem";d.setAttribute("data-item",n);
+  var date=/^\d{4}-\d{2}-\d{2}$/.test(x.date||"")?x.date:"",time=/^\d{1,2}:\d{2}$/.test(x.time||"")?("0"+x.time).slice(-5):"",type=types().indexOf(x.type)>=0?x.type:"Appointment";
+  var title=(x.title||"Appointment")+" ("+me.link.name+")";
+  var twin=date&&me.seen[date+"|"+time+"|"+title.toLowerCase()];if(date)me.seen[date+"|"+time+"|"+title.toLowerCase()]=1;
+  d.innerHTML='<label class="poUpTick"><input type="checkbox" data-f="on"'+(twin?"":" checked")+'> <b>Appointment '+n+'</b>'+(from?' <span class="note">from file '+from+'</span>':"")+'</label>'+
+   (twin?'<div class="note">Looks the same as one above, so it is not ticked.</div>':note?'<div class="note">'+E(note)+'</div>':"")+
+   field(k("T"),"Title on your calendar",'<input type="text" data-f="title" id="'+k("T")+'" value="'+E(title)+'">')+
+   field(k("D"),"Date",'<input type="date" data-f="date" id="'+k("D")+'" value="'+date+'">')+
+   field(k("H"),"Time",'<input type="time" data-f="time" id="'+k("H")+'" value="'+time+'">')+
+   field(k("L"),"Location",'<input type="text" data-f="location" id="'+k("L")+'" value="'+E(x.location||"")+'">')+
+   field(k("Y"),"Type",'<select data-f="type" id="'+k("Y")+'">'+types().map(function(t){return '<option'+(t===type?" selected":"")+'>'+E(t)+'</option>';}).join("")+'</select>');
+  $("poUpItems").appendChild(d);
+}
 function review(id){
   var l=links.filter(function(x){return x.id===id;})[0];if(!l)return;
-  closeReview();var me=open={link:l,file:null,read:[],typed:{}};
-  var types=(C.data().settings||{}).eventTypes||["Appointment"],R=$("poUpReview");
-  R.innerHTML='<h3>Check what '+E(l.name)+' sent</h3><div id="poUpPic" class="note">Opening the file…</div><div class="note" id="poUpAi"></div>'+
-   '<div class="field" id="poUpPickF" style="display:none"><label class="l" for="poUpPick">More than one date was found — choose one</label><select id="poUpPick"></select></div>'+
-   field("poUpT","Title on your calendar",'<input type="text" id="poUpT">')+field("poUpD","Date",'<input type="date" id="poUpD">')+field("poUpH","Time",'<input type="time" id="poUpH">')+
-   field("poUpL","Location",'<input type="text" id="poUpL">')+
-   field("poUpY","Type",'<select id="poUpY">'+types.map(function(t){return '<option'+(t==="Appointment"?" selected":"")+'>'+E(t)+'</option>';}).join("")+'</select>')+
-   field("poUpP","Phone number that gets the reminder call",'<input type="tel" id="poUpP" value="'+E(l.phone)+'">')+
+  closeReview();var me=open={link:l,files:[],urls:[],count:0,seen:{},reading:true};
+  var list=l.files&&l.files.length?l.files:[{n:0,type:l.type,name:l.file}],R=$("poUpReview");
+  R.innerHTML='<h3>Check what '+E(l.name)+' sent — '+list.length+' file(s)</h3>'+list.map(function(f,i){return '<div class="poUpPic note" data-pic="'+i+'"><b>File '+(i+1)+'</b> <span>Opening…</span></div>';}).join("")+
+   '<div class="note" id="poUpAi"></div><div id="poUpItems"></div><button type="button" class="ghost sm" data-up="more">+ Add another appointment</button>'+
+   field("poUpP","Phone number that gets the reminder calls",'<input type="tel" id="poUpP" value="'+E(l.phone)+'">')+
    field("poUpM","Call them",'<select id="poUpM">'+REMIND.map(function(r){return '<option value="'+r[0]+'"'+(r[0]===l.remind?" selected":"")+'>'+r[1]+'</option>';}).join("")+'</select>')+
-   '<button type="button" class="primary" data-up="approve">Approve</button> <button type="button" class="danger" data-up="reject">Reject and delete</button>';
+   '<button type="button" class="primary" data-up="approve" disabled>Approve the ticked ones</button> <button type="button" class="danger" data-up="reject">Reject and delete</button>';
   R.style.display="";R.scrollIntoView();
-  R.oninput=function(e){if(e.target.id)me.typed[e.target.id]=1;};
-  api("file?id="+encodeURIComponent(id)).then(function(r){return r.blob();}).then(function(b){
-    if(open!==me)return;
-    me.file=new File([b],l.file||"appointment",{type:l.type||b.type});blobUrl=URL.createObjectURL(me.file);
-    $("poUpPic").innerHTML=l.type==="application/pdf"?'<a href="'+blobUrl+'" target="_blank" rel="noopener">Open the PDF (Portable Document Format) file they sent</a>':'<img alt="What '+E(l.name)+' sent" src="'+blobUrl+'">';
-    $("poUpAi").textContent="Reading the date and time…";
-    return C.extractEvents(me.file).then(function(arr){
+  var step=Promise.resolve();
+  list.forEach(function(f,i){
+    step=step.then(function(){
       if(open!==me)return;
-      me.read=arr.filter(function(x){return x&&x.date;});
-      if(!me.read.length){$("poUpAi").textContent="No date was found. Type it in below.";return;}
-      $("poUpAi").textContent="Filled in from the picture. Check it before you approve.";
-      if(me.read.length>1){$("poUpPickF").style.display="";$("poUpPick").innerHTML=me.read.map(function(x,i){return '<option value="'+i+'">'+E((x.title||"Appointment")+" — "+x.date+" "+(x.time||""))+'</option>';}).join("");
-        $("poUpPick").onchange=function(){me.typed={};use(me.read[+this.value]);};}
-      use(me.read[0]);
-    }).catch(function(e){if(open===me)$("poUpAi").textContent="It could not be read automatically ("+e.message+"). Type it in below.";});
-  }).catch(function(e){if(open===me)$("poUpPic").textContent="The file could not be opened: "+e.message;});
-  function use(x){
-    var types=(C.data().settings||{}).eventTypes||[];
-    function put(id,v){if(!me.typed[id]&&$(id))$(id).value=v||"";}
-    put("poUpT",(x.title||"Appointment")+" ("+l.name+")");put("poUpD",/^\d{4}-\d{2}-\d{2}$/.test(x.date)?x.date:"");
-    put("poUpH",/^\d{1,2}:\d{2}$/.test(x.time||"")?("0"+x.time).slice(-5):"");put("poUpL",x.location);
-    if(types.indexOf(x.type)>=0)put("poUpY",x.type);
-  }
+      var pic=R.querySelector('[data-pic="'+i+'"] span');
+      $("poUpAi").textContent="Reading file "+(i+1)+" of "+list.length+"…";
+      return api("file?id="+encodeURIComponent(id)+"&n="+f.n).then(function(r){return r.blob();}).then(function(b){
+        if(open!==me)return;
+        var file=new File([b],f.name||("appointment-"+(i+1)),{type:f.type||b.type}),u=URL.createObjectURL(file);me.files.push(file);me.urls.push(u);
+        pic.innerHTML=f.type==="application/pdf"?'<a href="'+u+'" target="_blank" rel="noopener">Open the PDF (Portable Document Format) file they sent</a>':'<img alt="File '+(i+1)+' from '+E(l.name)+'" src="'+u+'">';
+        return C.extractEvents(file).then(function(arr){
+          if(open!==me)return;
+          var found=arr.filter(function(x){return x&&x.date;});
+          if(!found.length)addItem(me,{},i+1,"No date was found. Type it in, or untick this one.");
+          else found.forEach(function(x){addItem(me,x,i+1);});
+        }).catch(function(e){if(open===me)addItem(me,{},i+1,"It could not be read automatically ("+e.message+"). Type it in, or untick this one.");});
+      }).catch(function(e){if(open===me){me.failed=true;pic.textContent="The file could not be opened: "+e.message;}});
+    });
+  });
+  step.then(function(){
+    if(open!==me)return;
+    me.reading=false;if(!me.count)addItem(me,{},0);
+    $("poUpAi").textContent=me.failed?"Some files could not be opened. Close and tap Review again before approving.":"Check each one before you approve.";
+    R.querySelector('[data-up="approve"]').disabled=!!me.failed;
+  });
 }
 function done(id){return api("close",{id:id}).then(function(){closeReview();return refresh();});}
 function approve(btn){
-  if(!open)return;
-  var me=open,l=me.link,title=$("poUpT").value.trim(),date=$("poUpD").value,time=$("poUpH").value,phone=usPhone($("poUpP").value),remind=$("poUpM").value;
-  if(!title){C.toast("Type a title.","bad");$("poUpT").focus();return;}
-  if(!date){C.toast("Pick a date.","bad");$("poUpD").focus();return;}
+  if(!open||open.reading||open.failed)return;
+  var me=open,l=me.link,phone=usPhone($("poUpP").value),remind=$("poUpM").value,items=[],bad=null;
+  Array.prototype.forEach.call($("poUpItems").querySelectorAll(".poUpItem"),function(d){
+    var f=function(n){return d.querySelector('[data-f="'+n+'"]');};
+    if(!f("on").checked)return;
+    var it={title:f("title").value.trim(),date:f("date").value,time:f("time").value,location:f("location").value.trim(),type:f("type").value};
+    if(!bad&&!it.title)bad=[f("title"),"Type a title."];if(!bad&&!it.date)bad=[f("date"),"Pick a date, or untick that one."];
+    items.push(it);
+  });
+  if(bad){C.toast(bad[1],"bad");bad[0].focus();return;}
+  if(!items.length){C.toast("Tick at least one appointment, or use Reject and delete.","bad");return;}
   if(!phone){C.toast("Enter a U.S., American Samoa or Samoa (+685) phone number.","bad");$("poUpP").focus();return;}
-  var at=new Date(date+"T"+(time||"09:00")).getTime()-(+remind)*60000;
-  if(at<Date.now()&&!confirm("The time for that reminder call has already passed, so no call will be made. Add it to your calendar anyway?"))return;
-  if(rd("po_calls_v1").on==="off"&&!confirm("Automatic reminder calls are switched off, so no call will be made until you switch them on. Approve anyway?"))return;
+  var past=items.filter(function(it){return new Date(it.date+"T"+(it.time||"09:00")).getTime()-(+remind)*60000<Date.now();}).length;
+  if(past&&!confirm("For "+past+" of them the time for the reminder call has already passed, so no call will be made for those. Add them to your calendar anyway?"))return;
+  if(rd("po_calls_v1").on==="off"&&!confirm("Automatic reminder calls are switched off, so no calls will be made until you switch them on. Approve anyway?"))return;
   btn.disabled=true;
-  var D=C.data();
-  if(!D.events.some(function(x){return x.linkId===l.id;})){
-    D.events.push({id:Date.now().toString(36)+Math.random().toString(36).slice(2,8),created:Date.now(),title:title,type:$("poUpY").value,date:date,time:time,endTime:"",allDay:!time,
-      location:$("poUpL").value.trim(),repeat:"none",until:"",notes:"From the upload link. Reminder call to "+l.name+" at "+phone+".",remind:remind,status:"Scheduled",
-      emailMe:false,emailOthers:false,people:[],extra:"",callPeople:[],callNumbers:{},linkCall:{name:l.name,phone:phone},linkId:l.id,fromFile:l.file});
-    C.save();C.refresh();
-  }
-  Promise.resolve(me.file?C.libSave([me.file]):0).then(function(){return done(l.id);})
-    .then(function(){C.toast("Added to your calendar. The reminder call goes to "+l.name+".","good");})
+  var D=C.data(),added=0;
+  items.forEach(function(it){
+    if(D.events.some(function(x){return x.linkId===l.id&&x.date===it.date&&x.time===it.time&&x.title===it.title;}))return;
+    D.events.push({id:Date.now().toString(36)+Math.random().toString(36).slice(2,8),created:Date.now(),title:it.title,type:it.type,date:it.date,time:it.time,endTime:"",allDay:!it.time,
+      location:it.location,repeat:"none",until:"",notes:"From the upload link. Reminder call to "+l.name+" at "+phone+".",remind:remind,status:"Scheduled",
+      emailMe:false,emailOthers:false,people:[],extra:"",callPeople:[],callNumbers:{},linkCall:{name:l.name,phone:phone},linkId:l.id,fromFile:l.name+" upload"});
+    added++;
+  });
+  if(added){C.save();C.refresh();}
+  Promise.resolve(me.files.length?C.libSave(me.files):0).then(function(){return done(l.id);})
+    .then(function(){C.toast(items.length+" added to your calendar. Reminder calls go to "+l.name+".","good");})
     .catch(function(e){btn.disabled=false;C.toast("Added to your calendar, but the link list did not update: "+e.message,"bad",8000);});
 }
 box.addEventListener("click",function(e){
@@ -3793,6 +3821,7 @@ box.addEventListener("click",function(e){
   if(what==="send")send(b);
   else if(what==="review")review(id);
   else if(what==="approve")approve(b);
+  else if(what==="more"){if(open)addItem(open,{},0);}
   else if(what==="reject"){if(open&&confirm("Delete what "+open.link.name+" sent? The link stays expired."))done(open.link.id).catch(function(x){C.toast(x.message,"bad");});}
   else if(what==="cancel"){if(confirm("Cancel this link? It will stop working."))done(id).catch(function(x){C.toast(x.message,"bad");});}
 });
