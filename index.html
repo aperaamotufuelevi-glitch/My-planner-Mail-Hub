@@ -3355,5 +3355,134 @@ new MutationObserver(function(){if(!view.classList.contains("on"))closeAll();}).
 [two].forEach(function(t){Array.prototype.slice.call(t.children).forEach(function(c){if(!c.children.length)c.remove();});});
 })();
 </script>
+<style>/* (added Dec 4, 2026) NEW LOOK for the whole tool. Screen only, so printing is not changed. */
+@media screen{
+body{background:linear-gradient(180deg,#EEF3FA,#F4F7FB 40%,#EFF6F6)}
+.top{background:linear-gradient(100deg,#0E253D,#1B3F8B 60%,#0F7C80);border-bottom:3px solid #E3B23C;color:#fff}
+.top *:not(button):not(button *){color:#fff!important}
+.top button{background:#fff;color:#14324F;border-color:#fff}
+.side{background:linear-gradient(180deg,#0E253D,#16336F 60%,#0B5A60);border-right:3px solid #E3B23C}
+#menu button{border-left:4px solid transparent}
+#menu button:hover{background:rgba(255,255,255,.1)}
+#menu button.on{background:rgba(227,178,60,.22);border-left-color:#E3B23C;color:#fff}
+.view .xHero,#v-reminders .rmHero{background:linear-gradient(120deg,#0E253D,#1B3F8B 55%,#0F7C80);border-bottom:4px solid #E3B23C;border-radius:14px;color:#fff;padding:18px 22px;margin-bottom:16px;display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between}
+.view .xHero h1.pt{color:#fff;margin:0}
+.view .xHero .sub{color:#DCE8F7;margin:4px 0 0}
+.view .xHero button{background:#fff;color:#14324F;border:0;border-bottom:3px solid #E3B23C;border-radius:8px;padding:10px 16px;font-weight:700;cursor:pointer;margin-left:8px}
+.view .card{--c:#1F6FB2;border-radius:12px;box-shadow:0 3px 12px rgba(14,37,61,.08);border-top:4px solid var(--c)}
+.view .card:nth-of-type(4n+2){--c:#0F7C80}
+.view .card:nth-of-type(4n+3){--c:#5B3F99}
+.view .card:nth-of-type(4n){--c:#8A6000}
+.view:not(#v-reminders) .card>h3:first-child{margin:-16px -18px 14px;padding:10px 18px;background:var(--c);color:#fff;border-radius:8px 8px 0 0}
+.view:not(#v-reminders) .card>h3:first-child .note{color:#fff}
+.view .card label.l{color:var(--c)}
+.view input:focus,.view select:focus,.view textarea:focus{outline:2px solid #1F6FB2;border-color:#1F6FB2}
+button.primary{background:linear-gradient(120deg,#1B3F8B,#0F7C80);border-color:#1B3F8B;color:#fff}
+button.ghost{border-color:#B9CBE0;color:#14324F}
+table.t th{background:#E3ECF8;color:#14324F}
+table.t tbody tr:nth-child(even){background:#F7FAFD}
+.calbar{background:#fff;border:1px solid var(--line);border-top:4px solid #E3B23C;border-radius:12px;padding:10px 12px;box-shadow:0 3px 12px rgba(14,37,61,.08)}
+.dow{background:linear-gradient(180deg,#1B3F8B,#14324F)}
+.seg button.on{background:#0F7C80}
+.chat{border-top:4px solid #5B3F99;box-shadow:0 3px 12px rgba(14,37,61,.08)}
+.xSec{--c:#1F6FB2;--t:#F2F7FD;background:#fff;border:1px solid var(--line);border-radius:12px;box-shadow:0 3px 12px rgba(14,37,61,.08)}
+.xSec>h4{margin:0;background:var(--c);color:#fff;padding:10px 16px;border-radius:11px 11px 0 0;font-size:14px;letter-spacing:.04em;text-transform:uppercase}
+.xSec>div{padding:14px 16px;background:var(--t);border-radius:0 0 11px 11px}
+.view .xSec label.l{color:var(--c)}
+#v-contacts .twocol,#v-todo .twocol,.aswrap{display:block}
+#v-contacts .xForm{background:transparent;border:0;box-shadow:none;padding:0}
+#v-contacts .card.xForm>h3:first-child{background:none;color:#14324F;border-left:5px solid #E3B23C;border-radius:0;padding:0 0 0 10px;margin:0 0 12px;font-size:19px}
+.xGrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;align-items:start;margin-bottom:16px}
+.xCol{display:flex;flex-direction:column;gap:16px;min-width:0}
+@media (max-width:1000px){.xGrid{grid-template-columns:1fr}}
+.view .xOv{display:none;position:fixed;inset:0;z-index:80;background:rgba(10,20,35,.55);padding:24px 12px;overflow:auto}
+.view .xOv.on,#v-rides.showList .xOv{display:block}
+.view .xOv>.card{max-width:1000px;margin:0 auto 16px;border-top:5px solid #E3B23C;max-height:none;overflow:visible}
+.xClose{max-width:1000px;margin:0 auto 8px;text-align:right}
+.xClose button{background:#fff;border:0;border-radius:8px;padding:9px 16px;font-weight:700;cursor:pointer}
+.aswrap .chat{height:calc(100vh - 190px)}
+}
+</style>
+<script>/* (added Dec 4, 2026) NEW LOOK: headers, coloured sections, and saved lists open from a button. Boxes are moved, not rebuilt. */
+(function(){"use strict";
+var $=function(id){return document.getElementById(id);};
+function el(tag,cls,text){var e=document.createElement(tag);if(cls)e.className=cls;if(text)e.textContent=text;return e;}
+var overlays=[];
+function closeAll(){   /* only change what is open: a class change on a screen is watched below */
+  overlays.forEach(function(o){if(o.classList.contains("on"))o.classList.remove("on");});var r=$("v-rides");if(r&&r.classList.contains("showList"))r.classList.remove("showList");}
+document.addEventListener("keydown",function(e){if(e.key==="Escape")closeAll();});
+document.querySelectorAll(".view").forEach(function(v){new MutationObserver(function(){if(!v.classList.contains("on"))closeAll();}).observe(v,{attributes:true,attributeFilter:["class"]});});
+function hero(view,title,sub){
+  var h=el("div","xHero"),words=el("div"),btns=el("div"),t=view.querySelector(":scope>h1.pt"),s=view.querySelector(":scope>.sub");
+  if(!t&&title){t=el("h1","pt",title);}
+  if(!s&&sub){s=el("div","sub",sub);}
+  if(!t)return null;
+  words.appendChild(t);if(s)words.appendChild(s);h.appendChild(words);h.appendChild(btns);view.insertBefore(h,view.firstChild);return btns;
+}
+function headBtn(btns,id,label){var b=el("button","",label);b.type="button";b.id=id;btns.appendChild(b);return b;}
+function closeRow(){var c=el("div","xClose"),x=el("button","","✕ Close");x.type="button";c.appendChild(x);return c;}
+/* a card that holds a saved list leaves the screen and opens from a header button */
+function listButton(view,btns,card,id,label,closeOn){
+  var o=el("div","xOv"),c=closeRow();o.id=id;o.appendChild(c);o.appendChild(card);view.appendChild(o);overlays.push(o);
+  headBtn(btns,id+"Btn",label).addEventListener("click",function(){o.classList.add("on");});
+  c.firstChild.addEventListener("click",function(){o.classList.remove("on");});
+  o.addEventListener("click",function(e){if(e.target===o)o.classList.remove("on");});
+  if(closeOn)card.addEventListener("click",function(e){if(e.target.closest(closeOn))o.classList.remove("on");});
+  return o;
+}
+function section(color,tint,title,nodes){var s=el("div","xSec"),b=el("div");s.style.setProperty("--c",color);s.style.setProperty("--t",tint);s.appendChild(el("h4","",title));nodes.forEach(function(n){if(n)b.appendChild(n);});s.appendChild(b);return s;}
+var hs={};
+["todo","contacts","email","extract","settings","rides"].forEach(function(n){var v=$("v-"+n);if(v)hs[n]=hero(v);});
+/* Contacts */
+if($("ctName")){
+  var v=$("v-contacts"),form=$("ctName").closest(".card"),list=$("ctList").closest(".card"),field=function(id){return $(id)&&$(id).closest(".field");};
+  var row=function(ids){var r=el("div","row");ids.forEach(function(i){var f=field(i);if(f)r.appendChild(f);});return r;};
+  var old=Array.prototype.slice.call(form.querySelectorAll(":scope>.row")),btnRow=$("ctSave").closest(".btns"),tail=[];
+  var n=btnRow.nextElementSibling;while(n){tail.push(n);n=n.nextElementSibling;}
+  var grid=el("div","xGrid"),left=el("div","xCol"),right=el("div","xCol");
+  left.appendChild(section("#1F6FB2","#F2F7FD","Name",[row(["ctTitle","ctName"]),row(["ctGroup","ctBday"])]));
+  left.appendChild(section("#5B3F99","#F6F3FC","Address",[$("poHome"),field("ctAddr")]));
+  right.appendChild(section("#0F7C80","#F0F9F9","Phone numbers",[field("ctPhone"),$("poPhones")]));
+  right.appendChild(section("#A12F5B","#FCF1F5","Emails",[field("ctEmail"),$("poEmails")]));
+  right.appendChild(section("#8A6000","#FDF8EA","Notes",[field("ctNotes")]));
+  grid.appendChild(left);grid.appendChild(right);form.insertBefore(grid,btnRow);form.classList.add("xForm");
+  old.forEach(function(r){if(!r.children.length)r.remove();});
+  listButton(v,hs.contacts,list,"xContacts","👥 My contacts / Import","[data-cedit],[data-cmail],[data-cshare],#ctEmailSel");
+}
+/* Do List */
+if($("tdBody")){
+  var tl=listButton($("v-todo"),hs.todo,$("tdBody").closest(".card"),"xTasks","📋 My tasks","#tdEmail");
+  var C=window.poCore;
+  if(C&&C.editTask){var editTask=C.editTask;C.editTask=function(id){editTask(id);setTimeout(function(){   /* after the screen change has settled */
+    tl.classList.add("on");var r=document.querySelector('#tdBody tr[data-row="'+id+'"]');if(r)r.scrollIntoView({block:"center"});},0);};}
+}
+/* Email: Sent */
+if($("snList")){
+  var sent=$("snList").closest(".card"),wrap=sent.parentNode,so=listButton($("v-email"),hs.email,sent,"xSent","📤 Sent emails","button:not([data-sdel])");
+}
+/* AI Assistant: My Files */
+if($("libList")){
+  var a=$("v-assistant"),ab=hero(a,"AI Assistant","Ask, and attach your saved files.");
+  listButton(a,ab,$("libList").closest(".card"),"xFiles","📁 My Files");
+}
+/* Calendar keeps its layout */
+/* Rides: the saved lists are redrawn by the Rides section, so they are gathered after each drawing */
+var body=$("poBody");
+if(body&&hs.rides){
+  var rv=$("v-rides"),mine=headBtn(hs.rides,"xRidesBtn","📋 My list");
+  mine.addEventListener("click",function(){rv.classList.add("showList");});
+  var gather=function(){
+    if(body.querySelector(":scope>.xOv"))return;
+    var cards=Array.prototype.filter.call(body.children,function(c){var h=c.querySelector(":scope>h3");return h&&/^(Open rides|Completed, canceled and missed|Appointments)$/.test(h.textContent);});
+    mine.style.display=cards.length?"":"none";
+    if(!cards.length){rv.classList.remove("showList");return;}
+    var o=el("div","xOv"),c=closeRow();o.appendChild(c);cards.forEach(function(x){o.appendChild(x);});body.appendChild(o);
+    c.firstChild.addEventListener("click",function(){rv.classList.remove("showList");});
+    o.addEventListener("click",function(e){if(e.target===o||e.target.closest('[data-po="edit"],[data-po="apedit"],[data-po="mail"],[data-po="apmail"]'))rv.classList.remove("showList");});
+  };
+  new MutationObserver(gather).observe(body,{childList:true});gather();
+}
+})();
+</script>
 </body>
 </html>
