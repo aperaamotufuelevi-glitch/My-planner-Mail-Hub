@@ -4448,5 +4448,107 @@ box.addEventListener("click",function(e){
 });
 })();
 </script>
+<style>/* (added Dec 5, 2026) CONTACTS → Add a Contact: names drop down while typing the Full name */
+#v-contacts .ctFindWrap{position:relative}
+#ctHits{display:none;position:absolute;left:0;right:0;top:100%;z-index:30;margin-top:2px;max-height:330px;overflow:auto;background:#fff;border:1px solid #c9d3e0;border-radius:10px;box-shadow:0 8px 24px #0002}
+#ctHits.on{display:block}
+#ctHits .hd{padding:6px 12px 4px;font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:#1F6FB2;background:#F2F7FD;border-bottom:1px solid #e3e8ef}
+#ctHits button{display:block;width:100%;text-align:left;background:#fff;border:0;border-bottom:1px solid #e3e8ef;border-radius:0;padding:9px 12px;font:inherit;color:#1c2733;cursor:pointer;overflow-wrap:anywhere}
+#ctHits button.at,#ctHits button:hover{background:#E4EEFB}
+#ctHits button:disabled{opacity:.6;cursor:default;background:#fff}
+#ctHits small{display:block;color:#5b6675}
+#ctHits button.phone{color:#1b7f4b;font-weight:700}</style>
+<script>/* (added Dec 5, 2026) CONTACTS → Add a Contact: as the Full name is typed, a drop-down shows matching names from
+   saved contacts (tap = open that contact to edit, so there is no duplicate), people in the Email Inbox (tap = fill in
+   their name and email), and a button to pick from the phone's own contacts (Chrome on Android). Saving works as before. */
+(function(){
+var C=window.poCore,$=function(id){return document.getElementById(id);},input=$("ctName");
+if(!C||!input)return;
+function E(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];});}
+var hits=document.createElement("div"),at=-1,shown=[];
+hits.id="ctHits";hits.setAttribute("role","listbox");
+input.parentNode.classList.add("ctFindWrap");input.parentNode.appendChild(hits);
+input.autocomplete="off";input.setAttribute("role","combobox");input.setAttribute("aria-controls","ctHits");input.setAttribute("aria-expanded","false");
+var phoneOK=!!(navigator.contacts&&navigator.contacts.select&&window.ContactsManager);
+function editing(){return /^Edit:/.test($("ctFormTitle").textContent||"");}
+function rank(name,q,extra){
+  var low=String(name||"").toLowerCase();if(!q)return -1;
+  return low.indexOf(q)===0?0:low.split(/[\s\-:.,]+/).some(function(w){return w.indexOf(q)===0;})?1:low.indexOf(q)>=0?2:String(extra||"").toLowerCase().indexOf(q)>=0?3:-1;
+}
+function vals(l){return (l||[]).map(function(x){return x&&x.value;}).filter(Boolean);}
+function saved(q){
+  return (C.data().contacts||[]).map(function(c){
+    var phones=[c.phone].concat(vals(c.morePhones)).filter(Boolean),mails=[c.email].concat(vals(c.moreEmails)).filter(Boolean);
+    return {c:c,r:rank(c.name,q,mails.join(" ")),sub:[phones.join(", "),mails.join(", ")].filter(Boolean).join(" · ")};
+  }).filter(function(x){return x.r>=0;}).sort(function(a,b){return a.r-b.r||String(a.c.name).localeCompare(String(b.c.name));}).slice(0,6);
+}
+function inbox(q){   /* people who emailed: one row per email address, skipping anyone already saved with that email */
+  var have={},seen={},out=[];
+  (C.data().contacts||[]).forEach(function(c){[c.email].concat(vals(c.moreEmails)).forEach(function(m){if(m)have[String(m).toLowerCase()]=1;});});
+  try{for(var i=0;i<localStorage.length;i++){var k=localStorage.key(i);if(!k||k.indexOf("ppm_mail_")!==0)continue;
+    var m=null;try{m=JSON.parse(localStorage.getItem(k)||"null");}catch(e){}
+    if(!m||m.dir==="out"||!m.from)continue;var mail=String(m.from).trim(),low=mail.toLowerCase();
+    if(have[low]||seen[low])continue;seen[low]=1;
+    var name=String(m.fromName||"").replace(/^["']|["']$/g,"").trim(),r=rank(name||mail,q,mail);
+    if(r>=0)out.push({name:name,mail:mail,r:r});
+  }}catch(e){}
+  return out.sort(function(a,b){return a.r-b.r||(a.name||a.mail).localeCompare(b.name||b.mail);}).slice(0,6);
+}
+function close(){hits.className="";input.setAttribute("aria-expanded","false");at=-1;}
+function draw(){
+  var q=input.value.trim().toLowerCase();
+  if(editing()||!q){close();return;}
+  var S=saved(q),I=inbox(q),h="";shown=[];
+  if(S.length){h+='<div class="hd">Saved contacts — tap to open</div>';S.forEach(function(x){shown.push({saved:x.c});h+='<button type="button" role="option" data-n="'+(shown.length-1)+'"><b>'+E((x.c.title?x.c.title+" ":"")+x.c.name)+'</b><small>'+E(x.sub||"Already in your contacts")+'</small></button>';});}
+  if(I.length){h+='<div class="hd">People who emailed you</div>';I.forEach(function(x){shown.push({name:x.name,email:x.mail});h+='<button type="button" role="option" data-n="'+(shown.length-1)+'"><b>'+E(x.name||x.mail)+'</b><small>'+E(x.mail)+'</small></button>';});}
+  h+='<div class="hd">Your phone</div>'+(phoneOK?'<button type="button" role="option" class="phone" data-phone>📱 Pick from my phone\'s contacts</button>':
+    '<button type="button" disabled><small>📱 Picking from your phone\'s contacts works in Chrome on your Android phone.</small></button>');
+  hits.innerHTML=h;hits.className="on";input.setAttribute("aria-expanded","true");at=-1;
+}
+function fill(p){   /* fill in everything known; boxes that already have something typed are left alone, except the name */
+  if(p.name)input.value=p.name;
+  [["ctEmail",p.email],["ctPhone",p.phone],[$("ctHome")?"ctHome":"ctAddr",p.addr]].forEach(function(f){var el=$(f[0]);if(el&&f[1]&&!el.value.trim())el.value=f[1];});
+  close();
+  var miss=[!$("ctPhone").value.trim()&&"phone",!$("ctEmail").value.trim()&&"email"].filter(Boolean);
+  C.toast("Filled in"+(miss.length?" — add the "+miss.join(" and ")+" if you have it":"")+". Check it, then tap Save contact.","good",6000);
+}
+function openSaved(c){   /* the same Edit the contact list uses */
+  var b=document.createElement("button");b.type="button";b.setAttribute("data-cedit",c.id);b.style.display="none";
+  $("ctList").appendChild(b);b.click();b.remove();close();
+}
+function addrText(a){
+  if(!a)return "";
+  var line=[].concat(a.addressLine||[]).filter(Boolean).join(", "),city=[a.city,[a.region,a.postalCode].filter(Boolean).join(" ")].filter(Boolean).join(", ");
+  return [line,city,a.country&&!/^(us|usa|united states)$/i.test(a.country)?a.country:""].filter(Boolean).join("\n");
+}
+function fromPhone(){
+  close();
+  var want=["name","email","tel","address"];
+  (navigator.contacts.getProperties?navigator.contacts.getProperties():Promise.resolve(want)).then(function(have){
+    return navigator.contacts.select(want.filter(function(p){return have.indexOf(p)>=0;}),{multiple:false});
+  }).then(function(list){
+    var c=list&&list[0];if(!c)return;
+    fill({name:(c.name||[])[0]||input.value.trim(),email:(c.email||[])[0]||"",phone:(c.tel||[])[0]||"",addr:addrText((c.address||[])[0])});
+  }).catch(function(){C.toast("Your phone's contacts could not be opened.","bad");});
+}
+input.addEventListener("input",draw);
+input.addEventListener("focus",function(){if(input.value.trim())draw();});
+input.addEventListener("blur",function(){setTimeout(function(){if(document.activeElement!==input&&!hits.contains(document.activeElement))close();},200);});
+input.addEventListener("keydown",function(e){
+  var list=Array.prototype.slice.call(hits.querySelectorAll("button:not(:disabled)"));
+  if(e.key==="Escape"){close();return;}
+  if(!hits.className||!list.length)return;
+  if(e.key==="ArrowDown"||e.key==="ArrowUp"){e.preventDefault();at=(at+(e.key==="ArrowDown"?1:-1)+list.length)%list.length;list.forEach(function(b,i){b.classList.toggle("at",i===at);});list[at].scrollIntoView({block:"nearest"});}
+  else if(e.key==="Enter"&&at>=0){e.preventDefault();list[at].click();}
+});
+hits.addEventListener("mousedown",function(e){e.preventDefault();});
+hits.addEventListener("click",function(e){
+  var b=e.target.closest("button");if(!b||b.disabled)return;
+  if(b.hasAttribute("data-phone")){fromPhone();return;}
+  var x=shown[+b.getAttribute("data-n")];if(!x)return;
+  if(x.saved)openSaved(x.saved);else fill({name:x.name||input.value.trim(),email:x.email});
+});
+})();
+</script>
 </body>
 </html>
