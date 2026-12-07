@@ -5557,5 +5557,85 @@ window.addEventListener("beforeprint",function(){
 window.poShowOnly={how:how,find:function(q){return found(q).map(function(s){return {title:s.title,how:s.how};});}};
 })();
 </script>
+<script>/* (added Dec 6, 2026) CALL THE PERSON NAMED IN THE ITEM (owner's request): a Calendar event or Do List item that
+   names a saved contact (for example "Roland's Appointment" or "Roland Shaw - Clinic visit") gets the same reminder call as
+   an upload-link item: the call goes ONLY to that person. No AI and no API key.
+   - Uses the same "call this person" detail as upload links (linkCall), so My Cloud Hub's Reminder Calls handles it
+     exactly like an upload-link item. Items from upload links and items with "Also call these people" ticked are left alone.
+   - Marked autoCall, so it is undone by itself when the name is taken out of the title or this is switched off.
+   - Optional: an item that says "No reminder" uses the usual reminder from Settings, so the call is made.
+   Settings → "Call the person named in the item". Its own section; nothing else is changed. */
+(function(){
+"use strict";
+var C=window.poCore;if(!C)return;
+var KEY="po_autocall_v1";
+function $(id){return document.getElementById(id);}
+function S(){var o={};try{o=JSON.parse(localStorage.getItem(KEY)||"{}")||{};}catch(e){}return {on:o.on!=="off",noRem:o.noRem==="leave"?"leave":"usual"};}
+function words(s){return String(s||"").toLowerCase().replace(/[’']s\b/g," 's ").replace(/[^a-z0-9À-ɏ' ]+/g," ").split(/\s+/).filter(Boolean);}
+function nameWords(n){return String(n||"").toLowerCase().replace(/[^a-z0-9À-ɏ ]+/g," ").split(/\s+/).filter(function(w){return w.length>=2;});}
+function phrase(T,N){if(!N.length)return false;for(var i=0;i+N.length<=T.length;i++){var ok=true;for(var j=0;j<N.length;j++)if(T[i+j]!==N[j]){ok=false;break;}if(ok)return true;}return false;}
+function who(text,D){
+  var me=nameWords(D.settings.myName||"Aperaamo Tufue Levi");
+  var people=(D.contacts||[]).filter(function(c){if(!c.name||!String(c.phone||"").replace(/\D/g,""))return false;var n=nameWords(c.name);return n.length&&!(me.length&&me.every(function(w){return n.indexOf(w)>=0;}));});
+  var T=words(text),Tclean=T.filter(function(w){return w!=="'s";});
+  var full=people.filter(function(c){var n=nameWords(c.name);return n.length>=2&&phrase(Tclean,n);});
+  if(full.length){full.sort(function(a,b){return nameWords(b.name).length-nameWords(a.name).length;});
+    if(full.length===1||nameWords(full[0].name).length>nameWords(full[1].name).length)return full[0];return null;}
+  /* "Roland's ..." = the only contact whose first name is Roland */
+  var poss=[];for(var i=0;i+1<T.length;i++)if(T[i+1]==="'s")poss.push(T[i]);
+  if(!poss.length)return null;
+  var hit=people.filter(function(c){var n=nameWords(c.name);return poss.indexOf(n[0])>=0||(n.length===1&&poss.indexOf(n[0])>=0);});
+  return hit.length===1?hit[0]:null;
+}
+var told={};
+function run(){
+  var D=C.data();if(!D||!D.settings)return;
+  var o=S(),def=String(D.settings.defRemind==null?"60":D.settings.defRemind),changed=false,newOnes=[];
+  function one(x,text,isTask){
+    if(x.linkCall&&!x.autoCall)return;   /* upload-link item: never touched */
+    var c=null;
+    if(o.on&&!(x.callPeople&&x.callPeople.length)&&!(isTask&&x.done)&&!(!isTask&&/^(Completed|Cancelled)$/.test(x.status||"")))c=who(text,D);
+    if(c){
+      var want={name:c.name,phone:String(c.phone).trim()};
+      if(!x.linkCall||x.linkCall.name!==want.name||x.linkCall.phone!==want.phone||!x.autoCall||x.autoCall.cid!==c.id){
+        var was=x.autoCall&&x.autoCall.remindWas;
+        x.linkCall=want;x.autoCall={cid:c.id};if(was)x.autoCall.remindWas=was;
+        if(!isTask&&!x.linkKind)x.linkKind=x.type==="Appointment"?"appointment":"other",x.autoCall.kind=1;
+        changed=true;if(!told[x.id]){told[x.id]=1;newOnes.push([isTask?x.text:x.title,c.name]);}
+      }
+      if(String(x.remind)==="-1"&&o.noRem==="usual"&&def!=="-1"){x.remind=def;x.autoCall.remindWas="-1";changed=true;}
+      else if(x.autoCall.remindWas&&o.noRem==="leave"){x.remind=x.autoCall.remindWas;delete x.autoCall.remindWas;changed=true;}
+    }else if(x.autoCall){
+      if(x.autoCall.remindWas&&String(x.remind)===def)x.remind=x.autoCall.remindWas;
+      if(x.autoCall.kind)delete x.linkKind;
+      delete x.linkCall;delete x.autoCall;changed=true;
+    }
+  }
+  (D.events||[]).forEach(function(ev){if(String(ev.id).indexOf("po_")===0)return;one(ev,ev.title,false);});
+  (D.tasks||[]).forEach(function(t){if(t.due)one(t,t.text,true);});
+  if(changed){C.save();try{C.refresh();}catch(e){}}
+  if(newOnes.length&&newOnes.length<=3)newOnes.forEach(function(n){C.toast("📞 The reminder call for “"+n[0]+"” will go only to "+n[1]+".","good",6000);});
+  else if(newOnes.length)C.toast("📞 "+newOnes.length+" items now call the person named in them.","good",6000);
+}
+/* Settings card, next to Reminder Calls */
+function card(){
+  if($("poAutoCall"))return;
+  var after=$("poCalls"),host=after?after.parentNode:document.querySelector("#v-settings .twocol>div:last-child");if(!host)return;
+  var c=document.createElement("div");c.className="card";c.id="poAutoCall";
+  var o=S();
+  c.innerHTML='<h3>&#128222; Call the person named in the item</h3>'+
+    '<div class="field"><label class="l">Calendar and Do List items that name a saved contact</label><select id="pacOn"><option value="on">On — the reminder call goes only to that person</option><option value="off">Off — reminder calls go to me</option></select></div>'+
+    '<div class="field"><label class="l">If that item says “No reminder”</label><select id="pacRem"><option value="usual">Use my usual reminder (Default reminder above)</option><option value="leave">Leave it — no call</option></select></div>'+
+    '<div class="note">Works like the upload link, without AI or an API key. Example: “Roland’s Appointment” or “Roland Shaw - Clinic” calls your contact Roland Shaw. The person must be a saved contact with a phone number. If two contacts share the first name, type the full name. Items with “Also call these people” ticked are left as you set them.</div>';
+  if(after&&after.nextSibling)host.insertBefore(c,after.nextSibling);else host.appendChild(c);
+  $("pacOn").value=o.on?"on":"off";$("pacRem").value=o.noRem;
+  c.addEventListener("change",function(){try{localStorage.setItem(KEY,JSON.stringify({on:$("pacOn").value,noRem:$("pacRem").value}));C.toast("Saved.","good");}catch(e){}run();});
+}
+card();if(!$("poAutoCall")){var k=0,iv=setInterval(function(){card();if($("poAutoCall")||++k>40)clearInterval(iv);},250);}
+setTimeout(run,800);setInterval(run,4000);
+window.addEventListener("storage",function(e){if(e.key==="ppm_data_v1"||e.key===KEY)setTimeout(run,200);});
+window.poAutoCall={who:function(t){var c=who(t,C.data());return c?c.name:"";},run:run};
+})();
+</script>
 </body>
 </html>
