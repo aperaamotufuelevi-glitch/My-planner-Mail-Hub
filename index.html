@@ -4550,5 +4550,507 @@ hits.addEventListener("click",function(e){
 });
 })();
 </script>
+<script>/* (added Dec 6, 2026) GMAIL CONNECTION — owner's request: read and send his own Gmail from the Email tab, and
+   any appointment, meeting or event found in an email waits for his approval before it goes on the Calendar.
+   - Its own section. It does not change any existing code: the Inbox, the Outgoing "Send" button (EmailJS),
+     the Calendar, Reminder Calls and the AI Assistant work exactly as before.
+   - No Anthropic API key is used. Appointments are found with built-in rules (and calendar invitations).
+   - Google sign-in in the browser (Google Identity Services). Needs the owner's Google Client ID, typed once in
+     Settings -> Gmail connection; it is saved and carried to his other devices like his other settings.
+   - The Google sign-in pass (access token) is kept only while the page is open (sessionStorage), never saved
+     to the server. Google ends it after about one hour; then one tap on "Reconnect Gmail" renews it.
+   - Gmail emails are saved in the same Inbox records (ppm_mail_g<id>). Nothing is ever deleted from Gmail.
+   - Waiting approvals: po_gmail_pending_v1. Emails already checked: po_gmail_seen_v1. Settings: po_gmail_v1. */
+(function(){
+"use strict";
+var C=window.poCore;if(!C)return;
+var SET_KEY="po_gmail_v1",PEND_KEY="po_gmail_pending_v1",SEEN_KEY="po_gmail_seen_v1",TOK_KEY="po_gmail_token",MAIL_PFX="ppm_mail_";
+var SCOPES="https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.send";
+var API="https://gmail.googleapis.com/gmail/v1/users/me/";
+function $(id){return document.getElementById(id);}
+function E(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];});}
+function toast(t,k,ms){try{C.toast(t,k,ms);}catch(e){}}
+function jget(k,def){try{var v=JSON.parse(localStorage.getItem(k)||"null");return v==null?def:v;}catch(e){return def;}}
+function jset(k,v){try{localStorage.setItem(k,JSON.stringify(v));return true;}catch(e){toast("This device is out of storage space.","bad");return false;}}
+function pad(n){return (n<10?"0":"")+n;}
+function iso(d){return d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate());}
+function today(){return iso(new Date());}
+function rid(){return Date.now().toString(36)+Math.random().toString(36).slice(2,7);}
+function fmtT(t){if(!t)return "";var p=t.split(":"),h=+p[0];return ((h%12)||12)+":"+p[1]+" "+(h<12?"AM":"PM");}
+function fmtD(s){var p=String(s||"").split("-");if(p.length<3)return s||"";var d=new Date(+p[0],+p[1]-1,+p[2]);return d.toLocaleDateString([], {weekday:"short",month:"short",day:"numeric",year:"numeric"});}
+
+/* ---------- settings (saved once, carried to other devices) ---------- */
+var DEF={clientId:"",email:"aperaamo.tufue.levi@gmail.com",what:"inbox",days:"30",max:"50",auto:"15",find:"on",lastCheck:0};
+function S(){var s=jget(SET_KEY,{});return Object.assign({},DEF,s&&typeof s==="object"?s:{});}
+function saveS(patch){var s=Object.assign(S(),patch||{});jset(SET_KEY,s);return s;}
+
+/* ---------- Google sign-in ---------- */
+var gisP=null,tokenClient=null,tokenCb=null;
+function loadGis(){
+  if(window.google&&google.accounts&&google.accounts.oauth2)return Promise.resolve();
+  if(gisP)return gisP;
+  gisP=new Promise(function(ok,no){
+    var sc=document.createElement("script");sc.src="https://accounts.google.com/gsi/client";sc.async=true;
+    sc.onload=function(){ok();};sc.onerror=function(){gisP=null;no(new Error("Could not reach Google. Check the internet connection."));};
+    document.head.appendChild(sc);
+  });
+  return gisP;
+}
+function tok(){var t=null;try{t=JSON.parse(sessionStorage.getItem(TOK_KEY)||"null");}catch(e){}return (t&&t.v&&t.exp>Date.now()+60000)?t.v:"";}
+function setTok(v,secs){try{if(v)sessionStorage.setItem(TOK_KEY,JSON.stringify({v:v,exp:Date.now()+(secs||3500)*1000}));else sessionStorage.removeItem(TOK_KEY);}catch(e){}}
+function everConnected(){return !!S().connectedOnce;}
+/* Must be called from a tap (Google opens a small sign-in window). */
+function signIn(force){
+  var s=S();
+  if(!s.clientId.trim())return Promise.reject(new Error("Put your Google Client ID in Settings → 📧 Gmail connection first."));
+  return loadGis().then(function(){
+    return new Promise(function(ok,no){
+      if(!tokenClient||tokenClient._cid!==s.clientId.trim()){
+        tokenClient=google.accounts.oauth2.initTokenClient({client_id:s.clientId.trim(),scope:SCOPES,
+          callback:function(r){var f=tokenCb;tokenCb=null;if(f)f(r);},
+          error_callback:function(e){var f=tokenCb;tokenCb=null;if(f)f({error:(e&&e.type)||"popup_closed"});}});
+        tokenClient._cid=s.clientId.trim();
+      }
+      tokenCb=function(r){
+        if(!r||r.error){
+          var m=r&&r.error;
+          no(new Error(m==="popup_closed"?"The Google window was closed before finishing.":m==="popup_failed_to_open"?"The browser blocked the Google window. Allow pop-ups for this page, then tap again.":m==="access_denied"?"Google access was not allowed.":"Google sign-in did not finish ("+m+")."));
+          return;
+        }
+        if(!google.accounts.oauth2.hasGrantedAllScopes(r,"https://www.googleapis.com/auth/gmail.readonly","https://www.googleapis.com/auth/gmail.send")){
+          no(new Error("Both boxes (read and send email) must be ticked on Google's screen. Tap Connect Gmail again and tick both."));return;
+        }
+        setTok(r.access_token,+r.expires_in||3500);saveS({connectedOnce:true});ok(r.access_token);
+      };
+      tokenClient.requestAccessToken({prompt:(force||!everConnected())?"consent":"",login_hint:s.email||undefined});
+    });
+  });
+}
+function ensure(){var t=tok();return t?Promise.resolve(t):signIn(false);}
+function api(path,opt){
+  var t=tok();if(!t)return Promise.reject(Object.assign(new Error("Gmail needs to be reconnected."),{reconnect:true}));
+  opt=opt||{};opt.headers=Object.assign({Authorization:"Bearer "+t},opt.headers||{});
+  return fetch(API+path,opt).then(function(r){
+    if(r.status===401){setTok("");paintStatus();throw Object.assign(new Error("Gmail needs to be reconnected."),{reconnect:true});}
+    return r.text().then(function(x){var j=null;try{j=x?JSON.parse(x):{};}catch(e){}
+      if(!r.ok)throw new Error("Gmail "+r.status+": "+((j&&j.error&&j.error.message)||x||r.statusText));return j;});
+  });
+}
+
+/* ---------- reading Gmail messages ---------- */
+function b64d(s){s=String(s||"").replace(/-/g,"+").replace(/_/g,"/");try{var b=atob(s),u=new Uint8Array(b.length);for(var i=0;i<b.length;i++)u[i]=b.charCodeAt(i);return new TextDecoder("utf-8").decode(u);}catch(e){return "";}}
+function hdr(p,n){var h=(p.headers||[]).filter(function(x){return x.name.toLowerCase()===n;})[0];return h?h.value:"";}
+function addr(s){s=String(s||"").trim();var m=s.match(/^(.*?)<([^>]+)>/);return m?{name:m[1].replace(/["']/g,"").trim(),email:m[2].trim()}:{name:"",email:s.replace(/["']/g,"").trim()};}
+function alist(s){return String(s||"").split(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/).map(function(x){return x.trim();}).filter(Boolean);}
+function strip(h){var d=document.createElement("div");d.innerHTML=String(h).replace(/<(script|style|head)[\s\S]*?<\/\1>/gi,"").replace(/<br\s*\/?>/gi,"\n").replace(/<\/(p|div|tr|li|h\d)>/gi,"\n").replace(/<img[^>]*>/gi,"");return (d.textContent||"").replace(/[ \t]+\n/g,"\n").replace(/\n{3,}/g,"\n\n").trim();}
+function walk(p,out){
+  var mt=(p.mimeType||"").toLowerCase();
+  if(p.parts&&p.parts.length){p.parts.forEach(function(x){walk(x,out);});return;}
+  var name=p.filename||"";
+  if(mt==="text/calendar"||/\.ics$/i.test(name)){out.ics.push(p);if(name)out.att.push(name);return;}
+  if(name){out.att.push(name);return;}
+  var data=p.body&&p.body.data?b64d(p.body.data):"";
+  if(mt==="text/plain"&&data)out.text.push(data);else if(mt==="text/html"&&data)out.html.push(data);
+}
+function icsText(id,p){
+  if(p.body&&p.body.data)return Promise.resolve(b64d(p.body.data));
+  if(p.body&&p.body.attachmentId)return api("messages/"+id+"/attachments/"+p.body.attachmentId).then(function(a){return b64d(a.data);}).catch(function(){return "";});
+  return Promise.resolve("");
+}
+function toRecord(g){
+  var p=g.payload||{},out={text:[],html:[],att:[],ics:[]};walk(p,out);
+  var f=addr(hdr(p,"from")),me=(S().email||"").toLowerCase(),dt=new Date(+g.internalDate||Date.now());
+  var body=out.text.length?out.text.join("\n\n"):strip(out.html.join("\n"));
+  var trimmed="";if(body.length>60000){body=body.slice(0,60000);trimmed="This email is long; the rest is in Gmail.";}
+  return {rec:{id:"g"+g.id,gmailId:g.id,threadId:g.threadId,msgId:hdr(p,"message-id"),date:dt.toISOString(),
+    subject:hdr(p,"subject"),from:f.email,fromName:f.name,to:alist(hdr(p,"to")),cc:alist(hdr(p,"cc")),
+    body:body.trim(),attachments:out.att,label:"Gmail",dir:(me&&f.email.toLowerCase()===me)?"out":"in",
+    read:(g.labelIds||[]).indexOf("UNREAD")<0,gmail:"https://mail.google.com/mail/u/0/#all/"+g.id,trimmed:trimmed},ics:out.ics};
+}
+var busy=false;
+function query(){
+  var s=S(),q=s.what==="all"?"in:inbox":s.what==="inbox+sent"?"(in:inbox OR in:sent) -category:promotions -category:social":"in:inbox -category:promotions -category:social";
+  return q+" newer_than:"+(+s.days||30)+"d";
+}
+function getGmail(fromTap){
+  if(busy)return Promise.resolve(0);
+  if(!tok()){
+    if(fromTap)return signIn(false).then(function(){return getGmail(false);});
+    paintStatus();return Promise.resolve(0);
+  }
+  busy=true;paintStatus("Getting your Gmail…");
+  var s=S(),added=0,found=0;
+  return api("messages?maxResults="+(+s.max||50)+"&q="+encodeURIComponent(query())).then(function(r){
+    var ids=(r.messages||[]).map(function(m){return m.id;});
+    var seen=jget(SEEN_KEY,{});
+    var todo=ids.filter(function(id){return !localStorage.getItem(MAIL_PFX+"g"+id)||!seen[id];});
+    var i=0;
+    function next(){
+      if(i>=todo.length)return Promise.resolve();
+      var id=todo[i++];
+      return api("messages/"+id+"?format=full").then(function(g){
+        var x=toRecord(g),had=localStorage.getItem(MAIL_PFX+x.rec.id);
+        if(!had){if(jset(MAIL_PFX+x.rec.id,x.rec))added++;}
+        if(seen[id]||s.find!=="on"||x.rec.dir==="out"){seen[id]=1;return;}
+        return Promise.all(x.ics.map(function(p){return icsText(id,p);})).then(function(icss){
+          var items=findAppts(x.rec,icss.filter(Boolean));
+          if(items.length){var P=jget(PEND_KEY,[]);items.forEach(function(it){P.push(it);});jset(PEND_KEY,P);found+=items.length;}
+          seen[id]=1;
+        });
+      }).catch(function(e){if(e.reconnect)throw e;}).then(next);
+    }
+    return next().then(function(){
+      var keys=Object.keys(seen);if(keys.length>3000){keys.slice(0,keys.length-3000).forEach(function(k){delete seen[k];});}
+      jset(SEEN_KEY,seen);
+    });
+  }).then(function(){
+    saveS({lastCheck:Date.now()});busy=false;paintStatus();paintPending();refreshInbox();
+    if(added||found)toast((added?added+" new email"+(added===1?"":"s")+" from Gmail. ":"")+(found?"📅 "+found+" appointment"+(found===1?" is":"s are")+" waiting for your approval in Email → Inbox.":""),"good",found?9000:4500);
+    else if(fromTap)toast("No new emails in Gmail.","good");
+    return added;
+  },function(e){busy=false;paintStatus();if(fromTap||!e.reconnect)toast(e.message,"bad",8000);return 0;});
+}
+function refreshInbox(){var b=$("emTabIn"),v=$("v-email");if(b&&v&&v.classList.contains("on")&&$("emInWrap")&&$("emInWrap").style.display!=="none"&&$("ibRead")&&$("ibRead").style.display==="none")b.click();}
+
+/* ---------- finding appointments (built-in rules, no AI, no API key) ---------- */
+var MON={jan:0,january:0,feb:1,february:1,mar:2,march:2,apr:3,april:3,may:4,jun:5,june:5,jul:6,july:6,aug:7,august:7,sep:8,sept:8,september:8,oct:9,october:9,nov:10,november:10,dec:11,december:11};
+var WD={sun:0,sunday:0,mon:1,monday:1,tue:2,tues:2,tuesday:2,wed:3,wednesday:3,thu:4,thur:4,thurs:4,thursday:4,fri:5,friday:5,sat:6,saturday:6};
+var KEYW=/\b(appointment|appt|meeting|hearing|interview|consultation|check-?up|exam|visit|orientation|conference|court|session|webinar|class|event|ceremony|service|scheduled|rescheduled|reschedule|reminder|invitation|zoom|teams meeting|google meet)\b/i;
+function typeFor(t){
+  var types=(C.data().settings.eventTypes||[]),pick=function(n){return types.indexOf(n)>=0?n:(types.indexOf("Appointment")>=0?"Appointment":types[0]||"Appointment");};
+  if(/\b(meeting|zoom|teams meeting|google meet|conference call)\b/i.test(t))return pick("Meeting");
+  if(/\b(church|service|worship|mass)\b/i.test(t)&&!/\b(customer service|social service|services)\b/i.test(t))return pick("Church");
+  if(/\b(appointment|appt|hearing|interview|consultation|check-?up|exam|visit|orientation|court)\b/i.test(t))return pick("Appointment");
+  if(/\b(event|conference|webinar|class|ceremony|party|celebration)\b/i.test(t))return pick("Event");
+  if(/\b(phone call|call you|will call)\b/i.test(t))return pick("Call");
+  return pick("Appointment");
+}
+function mk(y,m,d){var x=new Date(y,m,d);return (x.getMonth()===m&&x.getDate()===d)?x:null;}
+function dates(text,base){
+  var out=[],m,re;
+  re=/\b(\d{4})-(\d{2})-(\d{2})\b/g;while((m=re.exec(text))){var d=mk(+m[1],+m[2]-1,+m[3]);if(d)out.push({d:d,i:m.index});}
+  re=/\b(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?\b/g;
+  while((m=re.exec(text))){var y=m[3]?(+m[3]<100?2000+(+m[3]):+m[3]):null,d2=mk(y||base.getFullYear(),+m[1]-1,+m[2]);if(d2)out.push({d:d2,i:m.index,noYear:!y});}
+  re=/\b(?:(?:mon|tue|tues|wed|thu|thur|thurs|fri|sat|sun)[a-z]*,?\s+)?(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?\s+(\d{1,2})(?:st|nd|rd|th)?(?:,?\s+(\d{4}))?\b/gi;
+  while((m=re.exec(text))){var y3=m[3]?+m[3]:null,d3=mk(y3||base.getFullYear(),MON[m[1].toLowerCase()],+m[2]);if(d3)out.push({d:d3,i:m.index,noYear:!y3});}
+  re=/\b(\d{1,2})(?:st|nd|rd|th)?\s+(?:of\s+)?(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b,?\s*(\d{4})?/gi;
+  while((m=re.exec(text))){var y4=m[3]?+m[3]:null,d4=mk(y4||base.getFullYear(),MON[m[2].toLowerCase()],+m[1]);if(d4)out.push({d:d4,i:m.index,noYear:!y4});}
+  re=/\b(today|tomorrow|tonight)\b/gi;
+  while((m=re.exec(text))){var d5=new Date(base.getFullYear(),base.getMonth(),base.getDate()+(/tomorrow/i.test(m[1])?1:0));out.push({d:d5,i:m.index,weak:true});}
+  re=/\b(?:on|this|next|coming)\s+(sunday|monday|tuesday|wednesday|thursday|friday|saturday)\b/gi;
+  while((m=re.exec(text))){var w=WD[m[1].toLowerCase()],add=(w-base.getDay()+7)%7||7;if(/^next/i.test(m[0])&&add<7)add+=0;out.push({d:new Date(base.getFullYear(),base.getMonth(),base.getDate()+add),i:m.index,weak:true});}
+  out.forEach(function(x){if(x.noYear){var lim=new Date(base.getFullYear(),base.getMonth()-2,base.getDate());if(x.d<lim)x.d=new Date(x.d.getFullYear()+1,x.d.getMonth(),x.d.getDate());}});
+  return out.sort(function(a,b){return a.i-b.i;});
+}
+function times(text){
+  var out=[],m,re=/\b(\d{1,2})(?::(\d{2}))?\s*(a\.?m\.?|p\.?m\.?)(?![a-z])|\b([01]?\d|2[0-3]):([0-5]\d)\b(?!\s*(?:a\.?m|p\.?m))|\b(noon|midday)\b/gi;
+  while((m=re.exec(text))){
+    var h,mi;
+    if(m[6]){h=12;mi=0;}
+    else if(m[3]){h=+m[1];mi=+(m[2]||0);if(h<1||h>12||mi>59)continue;var pm=/p/i.test(m[3]);if(pm&&h<12)h+=12;if(!pm&&h===12)h=0;}
+    else{h=+m[4];mi=+m[5];if(text.slice(Math.max(0,m.index-1),m.index)==="/")continue;}
+    out.push({t:pad(h)+":"+pad(mi),i:m.index});
+  }
+  return out;
+}
+function place(text){
+  var m=text.match(/^\s*(?:location|where|address|place|venue)\s*[:\-]\s*(.+)$/im);if(m)return m[1].trim().slice(0,160);
+  m=text.match(/\b\d{2,6}\s+[A-Z0-9][A-Za-z0-9.' ]{1,40}\s(?:St|Street|Ave|Avenue|Way|Rd|Road|Blvd|Boulevard|Dr|Drive|Ln|Lane|Pl|Place|Ct|Court|Pkwy|Hwy|Highway)\b\.?(?:[,\s]+(?:Suite|Ste\.?|Unit|#)\s*[\w-]+)?(?:,\s*[A-Z][A-Za-z .]+)?(?:,\s*[A-Z]{2}\s*\d{5})?/);
+  if(m)return m[0].trim().slice(0,160);
+  m=text.match(/\bjoin(?:ing)?(?: the)? (?:zoom|teams|google meet)[^\n]{0,80}/i);return m?m[0].trim():"";
+}
+function cleanTitle(s){return String(s||"").replace(/^\s*((re|fw|fwd)\s*:\s*)+/i,"").replace(/\s+/g," ").trim().slice(0,120)||"Appointment";}
+function fromIcs(rec,ics){
+  var out=[];
+  ics.forEach(function(raw){
+    var t=String(raw).replace(/\r?\n[ \t]/g,""),evs=t.split(/BEGIN:VEVENT/i).slice(1);
+    evs.forEach(function(v){
+      var g=function(k){var m=new RegExp("^"+k+"(?:;[^:\\n]*)?:(.*)$","im").exec(v);return m?m[1].trim().replace(/\\n/gi,"\n").replace(/\\([,;\\])/g,"$1"):"";};
+      if(/^cancel/i.test(g("STATUS"))||/METHOD:CANCEL/i.test(t))return;
+      var ds=g("DTSTART"),m=/(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})\d{2}(Z)?)?/.exec(ds);if(!m)return;
+      var d,time="";
+      if(m[4]){d=m[6]?new Date(Date.UTC(+m[1],+m[2]-1,+m[3],+m[4],+m[5])):new Date(+m[1],+m[2]-1,+m[3],+m[4],+m[5]);time=pad(d.getHours())+":"+pad(d.getMinutes());}
+      else d=new Date(+m[1],+m[2]-1,+m[3]);
+      var title=cleanTitle(g("SUMMARY")||rec.subject);
+      out.push({title:title,type:typeFor(title+" "+g("DESCRIPTION")),date:iso(d),time:time,arrive:"",location:g("LOCATION").slice(0,160),why:"Calendar invitation"});
+    });
+  });
+  return out;
+}
+function findAppts(rec,ics){
+  var base=new Date(rec.date||Date.now()),t0=today(),items=fromIcs(rec,ics);
+  if(!items.length){
+    var text=(rec.subject||"")+"\n"+String(rec.body||"").split(/\n-{2,}\s*(?:On .* wrote|Original Message|Forwarded message)/i)[0].split(/\n>/)[0];
+    text=text.slice(0,8000);
+    if(KEYW.test(text)){
+      var D=dates(text,base),T=times(text);
+      var strong=D.filter(function(x){return !x.weak;}),pick=(strong.length?strong:D).filter(function(x){return iso(x.d)>=t0;})[0];
+      if(pick&&T.length){
+        var arr="",start="";
+        var aRe=/\b(arrive|arrival|check[- ]?in|be there|report|come in|please be|get there)\b[^.\n]{0,40}?$/i;
+        T.forEach(function(x){var before=text.slice(Math.max(0,x.i-50),x.i);if(!arr&&aRe.test(before))arr=x.t;});
+        var near=T.filter(function(x){return x.t!==arr;}).sort(function(a,b){return Math.abs(a.i-pick.i)-Math.abs(b.i-pick.i);});
+        start=near.length?near[0].t:"";
+        if(!start&&arr){start=arr;arr="";}
+        if(arr&&start&&arr>start){var sw=arr;arr=start;start=sw;}
+        var m=text.match(KEYW);
+        items.push({title:cleanTitle(rec.subject),type:typeFor(text),date:iso(pick.d),time:start,arrive:arr,location:place(text),why:"Found the word “"+m[0]+"”, a date and a time"});
+      }
+    }
+  }
+  return items.filter(function(x){return x.date>=t0;}).slice(0,3).map(function(x){
+    return Object.assign(x,{pid:rid(),mailId:rec.id,gmailId:rec.gmailId,from:rec.fromName||rec.from,fromEmail:rec.from,subject:rec.subject||"",found:Date.now()});
+  });
+}
+
+/* ---------- approval box (in Email -> Inbox) ---------- */
+function opts(list,cur){return list.map(function(o){var v=Array.isArray(o)?o[0]:o,l=Array.isArray(o)?o[1]:o;return '<option value="'+E(v)+'"'+(String(v)===String(cur)?" selected":"")+'>'+E(l)+'</option>';}).join("");}
+var REMINDS=[["-1","No reminder"],["0","At the time"],["10","10 minutes before"],["30","30 minutes before"],["60","1 hour before"],["120","2 hours before"],["1440","1 day before"],["2880","2 days before"],["10080","1 week before"]];
+function paintPending(){
+  var box=$("gmPend");if(!box)return;
+  var P=jget(PEND_KEY,[]).filter(function(x){return x&&x.date>=today();});
+  if(!P.length){box.style.display="none";box.innerHTML="";return;}
+  var types=C.data().settings.eventTypes||["Appointment"],defR=C.data().settings.defRemind||"60";
+  box.style.display="";
+  box.innerHTML='<h3>&#128197; Waiting for your approval ('+P.length+')</h3>'+
+    '<div class="note" style="margin-bottom:10px">Found in your emails. Nothing goes on the Calendar until you press <b>Approve</b>. Check and change anything first. Left empty, an appointment&rsquo;s Arrive Time is 15 minutes before the start.</div>'+
+    P.map(function(x){
+      return '<div class="gmCard" data-pid="'+E(x.pid)+'">'+
+        '<div class="gmFrom">From <b>'+E(x.from||x.fromEmail||"")+'</b> &middot; '+E(x.subject||"(no subject)")+' <span class="gmWhy">'+E(x.why||"")+'</span></div>'+
+        '<div class="gmGrid">'+
+          '<div class="field" style="grid-column:1/-1"><label class="l">Title</label><input type="text" data-f="title" value="'+E(x.title)+'"></div>'+
+          '<div class="field"><label class="l">Type</label><select data-f="type">'+opts(types,x.type)+'</select></div>'+
+          '<div class="field"><label class="l">Date</label><input type="date" data-f="date" value="'+E(x.date)+'"></div>'+
+          '<div class="field"><label class="l">Arrive Time (check-in)</label><input type="time" data-f="arrive" value="'+E(x.arrive||"")+'"></div>'+
+          '<div class="field"><label class="l">Start time</label><input type="time" data-f="time" value="'+E(x.time||"")+'"></div>'+
+          '<div class="field"><label class="l">Remind me</label><select data-f="remind">'+opts(REMINDS,x.remind||defR)+'</select></div>'+
+          '<div class="field" style="grid-column:1/-1"><label class="l">Place</label><input type="text" data-f="location" value="'+E(x.location||"")+'"></div>'+
+        '</div>'+
+        '<div class="btns"><button class="primary" data-gm="ok">&#10004;&#65039; Approve &mdash; add to Calendar</button>'+
+        (x.mailId&&localStorage.getItem(MAIL_PFX+x.mailId)?'<button class="ghost" data-gm="open">Open the email</button>':"")+
+        '<button class="ghost" data-gm="no">Dismiss</button></div></div>';
+    }).join("");
+}
+function readCard(card){var o={};card.querySelectorAll("[data-f]").forEach(function(el){o[el.getAttribute("data-f")]=el.value.trim();});return o;}
+function dropPending(pid){jset(PEND_KEY,jget(PEND_KEY,[]).filter(function(x){return x.pid!==pid;}));}
+function approve(card){
+  var pid=card.getAttribute("data-pid"),x=jget(PEND_KEY,[]).filter(function(p){return p.pid===pid;})[0];if(!x)return;
+  var f=readCard(card);
+  if(!f.title){toast("Type a title.","bad");return;}
+  if(!f.date){toast("Pick a date.","bad");return;}
+  if(f.arrive&&f.time&&f.arrive>f.time){toast("The Arrive Time is after the start time.","bad");return;}
+  var D=C.data(),src="gmail:"+(x.gmailId||x.mailId)+":"+f.date+":"+(f.time||"");
+  if(D.events.some(function(e){return e.src===src;})){dropPending(pid);paintPending();toast("This one is already on your Calendar.","good");return;}
+  D.events.push({id:rid(),created:Date.now(),title:f.title,type:f.type,date:f.date,arrive:f.time?f.arrive:"",time:f.time,endTime:"",allDay:!f.time,
+    location:f.location,repeat:"none",until:"",notes:"From an email: "+(x.from||x.fromEmail||"")+(x.subject?" — “"+x.subject+"”":""),
+    remind:f.remind,status:"Scheduled",emailMe:false,emailOthers:false,people:[],extra:"",src:src});
+  C.save();try{C.refresh();}catch(e){}
+  dropPending(pid);paintPending();
+  toast("Added to your Calendar: "+f.title+" — "+fmtD(f.date)+(f.time?", "+fmtT(f.time):""),"good",6000);
+}
+function wirePending(){
+  var box=$("gmPend");if(!box||box._wired)return;box._wired=true;
+  box.addEventListener("click",function(e){
+    var b=e.target.closest("[data-gm]");if(!b)return;
+    var card=b.closest(".gmCard"),pid=card&&card.getAttribute("data-pid"),a=b.getAttribute("data-gm");
+    if(a==="ok")approve(card);
+    else if(a==="no"){if(!confirm("Dismiss this? It will not be added to the Calendar."))return;dropPending(pid);paintPending();}
+    else if(a==="open"){var x=jget(PEND_KEY,[]).filter(function(p){return p.pid===pid;})[0];if(x)openInInbox(x.mailId);}
+  });
+  box.addEventListener("change",function(e){   /* edits are kept, even before Approve */
+    var card=e.target.closest(".gmCard");if(!card)return;var pid=card.getAttribute("data-pid"),f=readCard(card);
+    jset(PEND_KEY,jget(PEND_KEY,[]).map(function(x){return x.pid===pid?Object.assign(x,f):x;}));
+  });
+}
+function openInInbox(mailId){
+  var m=jget(MAIL_PFX+mailId,null);if(!m)return;
+  var s=$("ibSearch");if(s){s.value=m.subject||m.from||"";s.dispatchEvent(new Event("input",{bubbles:true}));}
+  var row=null;document.querySelectorAll("#ibList [data-ib]").forEach(function(r){if(r.getAttribute("data-ib")===mailId)row=r;});
+  if(row)row.click();else if($("ibListCard"))$("ibListCard").scrollIntoView({behavior:"smooth"});
+}
+
+/* ---------- sending with Gmail (Outgoing) ---------- */
+function enc(s){return /^[\x00-\x7F]*$/.test(s)?s:"=?UTF-8?B?"+btoa(unescape(encodeURIComponent(s)))+"?=";}
+function b64(s){return btoa(unescape(encodeURIComponent(s))).replace(/(.{76})/g,"$1\r\n");}
+function b64url(s){return btoa(unescape(encodeURIComponent(s))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");}
+function textToHtml(t){return '<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.55;color:#1c2733">'+E(t).replace(/\r?\n/g,"<br>")+'</div>';}
+function personal(s,r){var n=(r.name||"").trim(),last=n.split(/\s+/).pop()||"";return String(s).replace(/\{name\}/gi,n).replace(/\{first\}/gi,n.split(/\s+/)[0]||"").replace(/\{formal\}/gi,r.title&&last?r.title+" "+last:n);}
+function mime(o){
+  var s=S(),D=C.data(),me=s.email||D.settings.myEmail||"",nm=D.settings.myName||"",bd="po"+rid();
+  var h=["From: "+(nm?enc(nm)+" ":"")+"<"+me+">","To: "+(o.toName?enc(o.toName)+" ":"")+"<"+o.to+">","Subject: "+enc(o.subject),"MIME-Version: 1.0"];
+  if(o.inReplyTo){h.push("In-Reply-To: "+o.inReplyTo,"References: "+o.inReplyTo);}
+  if(o.html){
+    h.push('Content-Type: multipart/alternative; boundary="'+bd+'"');
+    return h.join("\r\n")+"\r\n\r\n--"+bd+"\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n"+b64(o.text||strip(o.html))+
+      "\r\n--"+bd+"\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n"+b64(o.html)+"\r\n--"+bd+"--";
+  }
+  h.push("Content-Type: text/plain; charset=UTF-8","Content-Transfer-Encoding: base64");
+  return h.join("\r\n")+"\r\n\r\n"+b64(o.text||"");
+}
+function sendOne(o){
+  var body={raw:b64url(mime(o))};if(o.threadId)body.threadId=o.threadId;
+  return api("messages/send",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+}
+function validEmail(e){return /^[^\s@<>(),;:"]+@[^\s@<>(),;:"]+\.[^\s@<>(),;:"]+$/.test(String(e||"").trim());}
+function recipients(){
+  var D=C.data(),list=[],seen={},bad=[];
+  document.querySelectorAll("#emPicker input[type=checkbox][data-id]:checked").forEach(function(cb){
+    var c=D.contacts.filter(function(x){return x.id===cb.getAttribute("data-id");})[0];
+    if(c&&validEmail(c.email)&&!seen[c.email.trim().toLowerCase()]){seen[c.email.trim().toLowerCase()]=1;list.push({email:c.email.trim(),name:c.name,title:c.title||""});}
+  });
+  String($("emExtra").value||"").split(/[,;\s]+/).map(function(x){return x.trim();}).filter(Boolean).forEach(function(e){
+    if(!validEmail(e)){bad.push(e);return;}if(seen[e.toLowerCase()])return;seen[e.toLowerCase()]=1;
+    var c=D.contacts.filter(function(x){return (x.email||"").toLowerCase()===e.toLowerCase();})[0];
+    list.push({email:e,name:c?c.name:"",title:c?(c.title||""):""});
+  });
+  return {list:list,bad:bad};
+}
+function replyTarget(to,subj){   /* a reply goes into the same Gmail conversation */
+  if(!/^\s*re\s*:/i.test(subj))return null;
+  var base=cleanTitle(subj).toLowerCase(),best=null;
+  for(var i=0;i<localStorage.length;i++){var k=localStorage.key(i);if(!k||k.indexOf(MAIL_PFX+"g")!==0)continue;
+    var m=jget(k,null);if(!m||!m.threadId||(m.from||"").toLowerCase()!==to.toLowerCase())continue;
+    if(cleanTitle(m.subject).toLowerCase()===base&&(!best||m.date>best.date))best=m;}
+  return best;
+}
+var sending=false;
+function sendWithGmail(){
+  if(sending)return;
+  var r=recipients();
+  if(r.bad.length){toast("Not a valid email: "+r.bad.join(", "),"bad");return;}
+  if(!r.list.length){toast("Pick a contact or type an email address.","bad");return;}
+  var subj=$("emSubject").value.trim(),body=$("emBody").value,D=C.data();
+  if($("emSig")&&$("emSig").checked&&(D.settings.signature||"").trim())body=body.replace(/\s+$/,"")+"\n\n"+D.settings.signature.trim();
+  if(!subj){toast("Type a subject.","bad");$("emSubject").focus();return;}
+  var useHtml=$("emFormat")&&$("emFormat").value==="html",designed=($("adHtml")&&$("adHtml").value.trim())||"",html="";
+  if(!body.trim()&&!designed){toast("The message is empty.","bad");$("emBody").focus();return;}
+  if(useHtml)html=designed||textToHtml(body);
+  if(!confirm("Send with your Gmail (“"+(S().email||"")+"”)\n“"+subj+"” to "+r.list.length+" "+(r.list.length===1?"person":"people")+"?\n\n"+r.list.map(function(x){return (x.name?x.name+" ":"")+"<"+x.email+">";}).slice(0,15).join("\n")+(r.list.length>15?"\n…":"")))return;
+  var btn=$("gmSendBtn");
+  ensure().then(function(){
+    sending=true;if(btn)btn.disabled=true;
+    var log={id:rid(),at:Date.now(),subject:subj,body:body,html:html,recips:[],via:"Gmail"},i=0;
+    return new Promise(function(done){
+      (function next(){
+        if(i>=r.list.length){done(log);return;}
+        var p=r.list[i],rt=replyTarget(p.email,subj);$("emMsg").textContent="Sending with Gmail "+(i+1)+" of "+r.list.length+"…";
+        sendOne({to:p.email,toName:p.name,subject:personal(subj,p),text:personal(body,p),html:html?personal(html,p):"",threadId:rt&&rt.threadId,inReplyTo:rt&&rt.msgId})
+          .then(function(){log.recips.push({email:p.email,name:p.name,ok:true});},function(e){log.recips.push({email:p.email,name:p.name,ok:false,err:e.message});})
+          .then(function(){i++;setTimeout(next,i<r.list.length?700:0);});
+      })();
+    });
+  }).then(function(log){
+    sending=false;if(btn)btn.disabled=false;
+    var ok=log.recips.filter(function(x){return x.ok;}).length,bad=log.recips.length-ok;
+    D.sent.unshift(log);if(D.sent.length>300)D.sent.length=300;C.save();
+    $("emMsg").textContent=ok+" sent with Gmail"+(bad?", "+bad+" failed":"")+".";
+    toast(ok+" email(s) sent with Gmail"+(bad?", "+bad+" failed: "+log.recips.filter(function(x){return !x.ok;}).map(function(x){return x.err;})[0]:"."),bad?"bad":"good",bad?10000:4500);
+  },function(e){sending=false;if(btn)btn.disabled=false;toast(e.message,"bad",8000);});
+}
+
+/* ---------- screen parts ---------- */
+var st=document.createElement("style");
+st.textContent=
+  "#gmBar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:10px 14px}#gmBar .gmSt{flex:1 1 220px;font-size:13.5px;color:var(--soft)}"+
+  "#gmBar .gmSt b{color:var(--navy)}#gmBar .ok{color:var(--green);font-weight:700}#gmBar .warn{color:var(--red);font-weight:700}"+
+  "#gmPend{border-left:5px solid var(--blue)}.gmCard{border:1px solid var(--line);border-radius:8px;padding:12px;margin:0 0 12px;background:#fff}"+
+  ".gmFrom{font-size:13px;color:var(--soft);margin-bottom:8px;overflow-wrap:anywhere}.gmWhy{display:inline-block;font-size:11px;background:var(--tint);color:var(--navy);border-radius:4px;padding:0 6px;margin-left:4px}"+
+  ".gmGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:0 10px}.gmGrid .field{margin-bottom:8px}"+
+  "#gmSettings code{font-size:12px;overflow-wrap:anywhere}#gmSettings ol{margin:6px 0 0 18px;padding:0;font-size:13px;line-height:1.55}";
+document.head.appendChild(st);
+
+function paintStatus(busyText){
+  var el=$("gmSt");if(!el)return;
+  var s=S(),connected=!!tok(),btnGet=$("gmGet"),btnRe=$("gmRe");
+  if(busyText){el.innerHTML=E(busyText);return;}
+  if(!s.clientId.trim())el.innerHTML='Gmail is not connected yet. Set it up once in <b>Settings &rarr; &#128231; Gmail connection</b>.';
+  else if(connected)el.innerHTML='<span class="ok">&#9679; Gmail connected</span> &middot; <b>'+E(s.email)+'</b>'+(s.lastCheck?' &middot; checked '+E(new Date(s.lastCheck).toLocaleTimeString([], {hour:"numeric",minute:"2-digit"})):"");
+  else el.innerHTML=everConnected()?'<span class="warn">&#9679; Google ended the Gmail sign-in.</span> Tap <b>Reconnect Gmail</b> (no typing).':'Gmail is ready to connect. Tap <b>Connect Gmail</b>.';
+  if(btnGet)btnGet.style.display=s.clientId.trim()&&connected?"":"none";
+  if(btnRe){btnRe.style.display=s.clientId.trim()&&!connected?"":"none";btnRe.innerHTML=everConnected()?"&#128260; Reconnect Gmail":"&#128279; Connect Gmail";}
+  var ss=$("gmSetSt");if(ss)ss.innerHTML=connected?'<span style="color:var(--green);font-weight:700">Connected</span> as '+E(s.email):(s.clientId.trim()?"Not connected right now.":"Paste your Client ID first.");
+}
+function buildInbox(){
+  var inWrap=$("emInWrap");if(!inWrap||$("gmBar"))return !!$("gmBar");
+  var bar=document.createElement("div");bar.className="card";bar.id="gmBar";
+  bar.innerHTML='<span class="gmSt" id="gmSt"></span><button class="primary" id="gmGet">&#128260; Get Gmail</button><button class="primary" id="gmRe">&#128279; Connect Gmail</button>';
+  var pend=document.createElement("div");pend.className="card";pend.id="gmPend";pend.style.display="none";
+  inWrap.insertBefore(pend,inWrap.firstChild);inWrap.insertBefore(bar,pend);
+  $("gmGet").onclick=function(){getGmail(true);};
+  $("gmRe").onclick=function(){signIn(false).then(function(){paintStatus();toast("Gmail connected.","good");getGmail(false);},function(e){paintStatus();toast(e.message,"bad",9000);});};
+  wirePending();paintStatus();paintPending();
+  return true;
+}
+function buildSend(){
+  var send=$("emSend");if(!send||$("gmSendBtn"))return !!$("gmSendBtn");
+  var b=document.createElement("button");b.className="primary";b.id="gmSendBtn";b.type="button";b.style.marginLeft="6px";
+  b.innerHTML="&#9993;&#65039; Send with Gmail";b.title="Sends from your own Gmail. The Send button next to it still uses EmailJS, as before.";
+  send.insertAdjacentElement("afterend",b);b.onclick=sendWithGmail;
+  return true;
+}
+function buildSettings(){
+  var v=$("v-settings");if(!v||$("gmSettings"))return !!$("gmSettings");
+  var col=v.querySelector(".twocol > div")||v;
+  var c=document.createElement("div");c.className="card";c.id="gmSettings";
+  var s=S();
+  c.innerHTML='<h3>&#128231; Gmail connection</h3>'+
+    '<div class="note" style="margin-bottom:10px">Read and send your own Gmail in the Email tab. Set it up once; it is saved. No AI and no API key is used for this.</div>'+
+    '<div class="field"><label class="l">Google Client ID</label><input type="text" id="gmCid" placeholder="…apps.googleusercontent.com" value="'+E(s.clientId)+'" autocomplete="off" spellcheck="false"></div>'+
+    '<div class="field"><label class="l">Gmail address</label><input type="email" id="gmEmail" value="'+E(s.email)+'"></div>'+
+    '<div class="row">'+
+      '<div class="field"><label class="l">Bring in</label><select id="gmWhat">'+opts([["inbox","Inbox (skip Promotions and Social)"],["inbox+sent","Inbox and Sent (skip Promotions and Social)"],["all","Whole Inbox"]],s.what)+'</select></div>'+
+      '<div class="field"><label class="l">How far back</label><select id="gmDays">'+opts([["7","Last 7 days"],["30","Last 30 days"],["90","Last 90 days"],["365","Last year"]],s.days)+'</select></div>'+
+    '</div><div class="row">'+
+      '<div class="field"><label class="l">Emails per check</label><select id="gmMax">'+opts([["25","25"],["50","50"],["100","100"]],s.max)+'</select></div>'+
+      '<div class="field"><label class="l">Check by itself</label><select id="gmAuto">'+opts([["0","Off (only when I tap Get Gmail)"],["5","Every 5 minutes"],["15","Every 15 minutes"],["30","Every 30 minutes"]],s.auto)+'</select></div>'+
+    '</div>'+
+    '<div class="field"><label class="l">Find appointments in emails (ask me before adding to the Calendar)</label><select id="gmFind">'+opts([["on","On"],["off","Off"]],s.find)+'</select></div>'+
+    '<div class="btns"><button class="primary" id="gmConn">&#128279; Connect Gmail</button><button class="ghost" id="gmTest">Test</button><button class="ghost" id="gmOff">Disconnect</button><span class="note" id="gmSetSt"></span></div>'+
+    '<details style="margin-top:10px"><summary class="note" style="cursor:pointer">How to get the Google Client ID (one time)</summary><ol>'+
+      '<li>console.cloud.google.com &rarr; sign in as your Gmail &rarr; New Project &ldquo;Plan and Organizer&rdquo;.</li>'+
+      '<li>APIs &amp; Services &rarr; Library &rarr; <b>Gmail API</b> &rarr; Enable.</li>'+
+      '<li>Google Auth Platform &rarr; Get started: app name, your email, Audience <b>External</b>. Then Audience &rarr; Test users &rarr; add your Gmail.</li>'+
+      '<li>Clients &rarr; Create client &rarr; <b>Web application</b>. Authorized JavaScript origins: <code>https://my-cloud-server.aperaamo-tufue-levi.workers.dev</code> and <code>https://aperaamotufuelevi-glitch.github.io</code>. This page is open at: <code id="gmOrigin"></code></li>'+
+      '<li>Copy the Client ID (ends in .apps.googleusercontent.com) and paste it above. The Client secret is not needed.</li>'+
+    '</ol></details>';
+  col.insertBefore(c,col.children[1]||null);
+  $("gmOrigin").textContent=location.origin;
+  function keep(){var cid=$("gmCid").value.trim();if(cid!==S().clientId){tokenClient=null;setTok("");}
+    saveS({clientId:cid,email:$("gmEmail").value.trim(),what:$("gmWhat").value,days:$("gmDays").value,max:$("gmMax").value,auto:$("gmAuto").value,find:$("gmFind").value});
+    paintStatus();restartAuto();}
+  ["gmCid","gmEmail"].forEach(function(id){$(id).addEventListener("input",keep);});
+  ["gmWhat","gmDays","gmMax","gmAuto","gmFind"].forEach(function(id){$(id).addEventListener("change",keep);});
+  $("gmConn").onclick=function(){keep();signIn(true).then(function(){paintStatus();toast("Gmail connected.","good");getGmail(false);},function(e){paintStatus();toast(e.message,"bad",9000);});};
+  $("gmTest").onclick=function(){keep();ensure().then(function(){return api("profile");}).then(function(p){
+    var want=(S().email||"").toLowerCase(),got=(p.emailAddress||"").toLowerCase();
+    $("gmSetSt").innerHTML=got===want||!want?'<span style="color:var(--green);font-weight:700">Working.</span> '+E(p.emailAddress)+' &middot; '+E(p.messagesTotal)+' emails in Gmail':'<span style="color:var(--red);font-weight:700">Signed in as '+E(p.emailAddress)+', not '+E(S().email)+'.</span> Tap Disconnect, then Connect again and pick the right account.';
+  }).catch(function(e){$("gmSetSt").textContent=e.message;paintStatus();});};
+  $("gmOff").onclick=function(){
+    if(!confirm("Disconnect Gmail from Plan and Organizer?\n\nEmails already in the Inbox stay. Your Client ID stays saved."))return;
+    var t=tok();setTok("");saveS({connectedOnce:false});
+    if(t&&window.google&&google.accounts&&google.accounts.oauth2)try{google.accounts.oauth2.revoke(t,function(){});}catch(e){}
+    paintStatus();toast("Gmail disconnected.","good");
+  };
+  paintStatus();
+  return true;
+}
+
+/* ---------- automatic checks (only while the page is open and Gmail is signed in) ---------- */
+var autoT=null;
+function restartAuto(){
+  if(autoT)clearInterval(autoT);autoT=null;
+  var mins=+S().auto||0;if(!mins)return;
+  autoT=setInterval(function(){if(tok()&&document.visibilityState==="visible")getGmail(false);else paintStatus();},mins*60000);
+}
+/* the Email tab is built by the planner; wait for its parts, then add ours */
+function tryBuild(){var a=buildInbox(),b=buildSend(),c=buildSettings();return a&&b&&c;}
+if(!tryBuild()){var n=0,iv=setInterval(function(){if(tryBuild()||++n>40)clearInterval(iv);},250);}
+var ev=$("v-email");
+if(ev)new MutationObserver(function(){if(ev.classList.contains("on")){paintStatus();paintPending();if(tok()&&Date.now()-S().lastCheck>120000)getGmail(false);}}).observe(ev,{attributes:true,attributeFilter:["class"]});
+window.addEventListener("storage",function(e){if(e.key===PEND_KEY)paintPending();if(e.key===SET_KEY)paintStatus();});
+restartAuto();
+window.poGmail={find:findAppts,status:function(){return {connected:!!tok(),settings:S(),waiting:jget(PEND_KEY,[]).length};}};
+})();
+</script>
 </body>
 </html>
