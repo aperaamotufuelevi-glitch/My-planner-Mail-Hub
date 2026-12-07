@@ -5855,5 +5855,109 @@ setInterval(function(){if(document.visibilityState==="visible")load(false);},300
 window.poTexts={reload:function(){load(true);},count:function(){return texts.length;}};
 })();
 </script>
+<script>/* (added Dec 7, 2026) 🔒 SETTINGS LOCK — controlled from My Cloud Hub (owner's request).
+   My Cloud Hub → Settings → "🔒 Plan and Organizer Settings lock" turns it on, sets the lock code and when to ask.
+   This page only reads that (myCloudHub.v1 → settings.toolLocks.planner: on, when, salted SHA-256 of the code).
+   Forgot the lock code? A one-time 6-digit code is emailed with the hub's EmailJS set up (same as the hub's own lock);
+   it works once, for 15 minutes, 5 tries. Or open Settings with the server password. A new lock code is set in the hub.
+   Its own section; the Settings tab itself is not changed. */
+(function(){
+"use strict";
+var V=document.getElementById("v-settings");if(!V)return;
+var UNL="po_settings_unlocked",OTP="po_settings_otp",LAST="myCloudHub.lastMail",OTP_MIN=15;
+function $(id){return document.getElementById(id);}
+function E(x){return String(x==null?"":x).replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];});}
+function hub(){try{return JSON.parse(localStorage.getItem("myCloudHub.v1")||"{}")||{};}catch(e){return {};}}
+function cfg(){var s=hub().settings||{},t=(s.toolLocks||{}).planner||{};return {on:!!(t.on&&t.h&&t.salt),when:t.when||"every",h:t.h||"",salt:t.salt||"",email:s.email||{}};}
+function sha(t){return crypto.subtle.digest("SHA-256",new TextEncoder().encode(t)).then(function(b){return Array.prototype.map.call(new Uint8Array(b),function(x){return x.toString(16).padStart(2,"0");}).join("");});}
+function ss(k,v){try{if(v===undefined)return sessionStorage.getItem(k);if(v===null)sessionStorage.removeItem(k);else sessionStorage.setItem(k,v);}catch(e){}return null;}
+function mask(e){return String(e||"").replace(/^(.)(.*)(@.*)$/,function(m,a,b,c){return a+"•".repeat(Math.min(b.length,6))+c;});}
+var fails=0,wait=0,leftAt=0;
+/* still unlocked? */
+function open(){
+  var c=cfg();if(!c.on)return true;
+  var u=+(ss(UNL)||0);if(!u)return false;
+  if(c.when==="close")return true;
+  if(c.when==="every")return u>leftAt;   /* unlocked since the last time Settings was left */
+  var mins=+c.when||5;return !leftAt||u>leftAt||Date.now()-leftAt<mins*60000;
+}
+var st=document.createElement("style");
+st.textContent="#v-settings.poLocked>*:not(#poLockBox){display:none!important}#poLockBox{display:none}#v-settings.poLocked>#poLockBox{display:block}"+
+  "#poLockBox .lk{max-width:440px;margin:40px auto;background:#fff;border:1px solid #d9e0ea;border-top:6px solid #1B3F8B;border-radius:14px;padding:26px 24px;text-align:center;box-shadow:0 6px 24px rgba(19,41,75,.12)}"+
+  "#poLockBox h2{margin:6px 0 4px;color:#14324F}#poLockBox p{color:#5A6B7C;font-size:14px;margin:0 0 14px}#poLockBox input{width:100%;box-sizing:border-box;font-size:18px;padding:12px;border:1px solid #c9d3df;border-radius:9px;text-align:center;letter-spacing:.12em}"+
+  "#poLockBox .go{width:100%;margin-top:10px;padding:12px;border:0;border-radius:9px;background:#1B3F8B;color:#fff;font-weight:800;font-size:15px;cursor:pointer}"+
+  "#poLockBox .ln{background:none;border:0;color:#1B3F8B;font-weight:700;cursor:pointer;margin-top:12px;font-size:13.5px;text-decoration:underline}"+
+  "#poLockBox .msg{min-height:20px;margin-top:10px;font-size:13.5px}#poLockBox details{margin-top:14px;text-align:left;font-size:13px;color:#5A6B7C}";
+document.head.appendChild(st);
+var box=document.createElement("div");box.id="poLockBox";
+box.innerHTML='<div class="lk"><div style="font-size:36px">&#128274;</div>'+
+  '<div id="plkA"><h2>Settings are locked</h2><p>Enter the lock code to open Plan and Organizer Settings.</p>'+
+    '<input id="plkIn" type="password" autocomplete="off" placeholder="Lock code"><button class="go" id="plkGo">Unlock</button>'+
+    '<button class="ln" id="plkForgot">Forgot lock code? Email me a one-time code</button></div>'+
+  '<div id="plkB" style="display:none"><h2>Enter the one-time code</h2><p id="plkInfo"></p>'+
+    '<input id="plkOtp" inputmode="numeric" autocomplete="one-time-code" placeholder="6-digit code" maxlength="6"><button class="go" id="plkOtpGo">Open Settings</button>'+
+    '<button class="ln" id="plkAgain">Send a new code</button> &nbsp; <button class="ln" id="plkBack">Back</button></div>'+
+  '<div class="msg" id="plkMsg"></div>'+
+  '<details id="plkSrv"><summary style="cursor:pointer">Can’t get the email? Use your server password</summary><p style="text-align:left;margin:8px 0">The same password that connects My Cloud Hub to your server.</p>'+
+    '<input id="plkPw" type="password" autocomplete="off" placeholder="Server password" style="letter-spacing:0"><button class="go" id="plkPwGo">Open Settings</button></details></div>';
+V.insertBefore(box,V.firstChild);
+function msg(t,bad){$("plkMsg").innerHTML='<span style="color:'+(bad?"#B3261E":"#15803D")+'">'+E(t)+'</span>';}
+function step(b){$("plkA").style.display=b?"none":"";$("plkB").style.display=b?"":"none";$("plkMsg").textContent="";setTimeout(function(){var f=$(b?"plkOtp":"plkIn");if(f)f.focus();},60);}
+function unlock(){ss(UNL,String(Date.now()));fails=0;$("plkIn").value="";$("plkOtp").value="";$("plkPw").value="";step(false);V.classList.remove("poLocked");}
+function lockIfNeeded(){if(V.classList.contains("on")&&!open()){V.classList.add("poLocked");step(false);}else V.classList.remove("poLocked");}
+$("plkGo").onclick=function(){
+  if(Date.now()<wait){msg("Too many tries. Wait "+Math.ceil((wait-Date.now())/1000)+" seconds.",true);return;}
+  var v=$("plkIn").value.trim(),c=cfg();if(!v)return;
+  sha(c.salt+v).then(function(h){
+    if(h===c.h){unlock();return;}
+    fails++;if(fails>=5){wait=Date.now()+30000;fails=0;}
+    msg("Wrong lock code.",true);$("plkIn").select();
+  });
+};
+$("plkIn").addEventListener("keydown",function(e){if(e.key==="Enter")$("plkGo").click();});
+function sendCode(){
+  var c=cfg(),M=c.email;
+  if(!(M.to&&M.key&&M.service&&M.template)){msg("The one-time code email is not set up. In My Cloud Hub → Settings, fill in “One-time code by email”, or use your server password below.",true);$("plkSrv").open=true;return;}
+  var last=+(localStorage.getItem(LAST)||0);if(Date.now()-last<60000){msg("A code was just sent. Wait a minute before asking for another.",true);return;}
+  msg("Sending…");
+  var a=new Uint32Array(1);crypto.getRandomValues(a);var code=String(a[0]%1000000).padStart(6,"0"),salt=String(Math.random()).slice(2)+Date.now(),exp=Date.now()+OTP_MIN*60000;
+  fetch("https://api.emailjs.com/api/v1.0/email/send",{method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({service_id:M.service,template_id:M.template,user_id:M.key,template_params:{to_email:M.to,email:M.to,code:code,passcode:code,time:new Date(exp).toLocaleString([], {month:"short",day:"numeric",hour:"numeric",minute:"2-digit"}),expires:OTP_MIN+" minutes",app_name:"Plan and Organizer Settings"}})})
+  .then(function(r){if(!r.ok)return r.text().then(function(t){throw new Error("EmailJS: "+(t||r.status));});
+    try{localStorage.setItem(LAST,String(Date.now()));}catch(e){}
+    return sha(salt+code).then(function(h){ss(OTP,JSON.stringify({h:h,salt:salt,exp:exp,tries:0}));step(true);
+      $("plkInfo").textContent="We emailed a 6-digit code to "+mask(M.to)+". It works once and expires in "+OTP_MIN+" minutes.";msg("Code sent. Check your inbox and spam folder.");});})
+  .catch(function(e){msg(e.message,true);});
+}
+$("plkForgot").onclick=sendCode;$("plkAgain").onclick=sendCode;$("plkBack").onclick=function(){step(false);};
+$("plkOtpGo").onclick=function(){
+  var o=null;try{o=JSON.parse(ss(OTP)||"null");}catch(e){}
+  if(!o){step(false);msg("Ask for a new code.",true);return;}
+  if(Date.now()>o.exp){ss(OTP,null);step(false);msg("That code expired. Ask for a new one.",true);return;}
+  var v=$("plkOtp").value.replace(/\D/g,"");
+  sha(o.salt+v).then(function(h){
+    if(v.length===6&&h===o.h){ss(OTP,null);unlock();try{window.poCore.toast("Settings opened with the one-time code. To pick a new lock code, go to My Cloud Hub → Settings → 🔒 Plan and Organizer Settings lock.","good",10000);}catch(e){}return;}
+    o.tries++;if(o.tries>=5){ss(OTP,null);step(false);msg("Too many wrong codes. Ask for a new one.",true);return;}
+    ss(OTP,JSON.stringify(o));msg("Wrong code. "+(5-o.tries)+" tries left.",true);$("plkOtp").select();
+  });
+};
+$("plkOtp").addEventListener("keydown",function(e){if(e.key==="Enter")$("plkOtpGo").click();});
+$("plkPwGo").onclick=function(){
+  var pw=$("plkPw").value.trim();if(!pw)return;msg("Checking…");
+  var own={};try{own=JSON.parse(localStorage.getItem("myCloudSync.v1")||"{}")||{};}catch(e){}
+  var base=(own.url||location.origin).replace(/\/+$/,"");
+  fetch(base+"/api/status",{headers:{Authorization:"Bearer "+pw},cache:"no-store"}).then(function(r){
+    if(!r.ok)throw new Error(r.status===401?"That is not the server password.":"Could not reach your server.");
+    unlock();
+  }).catch(function(e){msg(e.message,true);});
+};
+/* watch the Settings tab: lock when it opens, remember when it was left */
+var wasOn=V.classList.contains("on");
+new MutationObserver(function(){var on=V.classList.contains("on");if(on&&!wasOn)lockIfNeeded();if(!on&&wasOn)leftAt=Date.now();wasOn=on;}).observe(V,{attributes:true,attributeFilter:["class"]});
+window.addEventListener("storage",function(e){if(e.key==="myCloudHub.v1")lockIfNeeded();});
+lockIfNeeded();
+window.poSettingsLock={locked:function(){return V.classList.contains("poLocked");},on:function(){return cfg().on;}};
+})();
+</script>
 </body>
 </html>
