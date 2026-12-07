@@ -5519,6 +5519,41 @@ var wasOn=V.classList.contains("on");
 new MutationObserver(function(){var on=V.classList.contains("on");if(on&&!wasOn&&Q)paint();wasOn=on;}).observe(V,{attributes:true,attributeFilter:["class"]});
 window.addEventListener("storage",function(e){if(e.key==="ppm_data_v1"&&Q)paint();});
 try{var last=sessionStorage.getItem("po_showonly");if(last){$("soQ").value=last;Q=last;paint();}}catch(e){}
+/* (added Dec 6, 2026) PRINT / PDF while "Show only" is on prints only that person, place or business.
+   The Print / PDF report is built first as before; this then puts only the filtered items in it (same look).
+   Print this day and every other page print exactly as before. */
+function rep(){
+  var D=C.data(),S=D.settings||{},F=found(Q),t=today(),n=new Date();
+  var first=new Date(mon.getFullYear(),mon.getMonth(),1),last=new Date(mon.getFullYear(),mon.getMonth()+1,0),start=iso(new Date(first.getFullYear(),first.getMonth(),1-first.getDay()));
+  var occ=occurrences(F,start,add(start,41)),by={};occ.forEach(function(o){(by[o.date]=by[o.date]||[]).push(o);});
+  var inMonth=occurrences(F,iso(first),iso(last)),up=occurrences(F,t,add(t,730)),past=occurrences(F,add(t,-730),add(t,-1)).reverse();
+  var who=[S.myName,S.myEmail].filter(Boolean).map(E).join(" &middot; "),mname=mon.toLocaleDateString(undefined,{month:"long",year:"numeric"});
+  var g='<table class="cal"><thead><tr>'+["Sun","Mon","Tue","Wed","Thu","Fri","Sat"].map(function(x){return '<th>'+x+'</th>';}).join("")+'</tr></thead><tbody>';
+  for(var w=0;w<6;w++){var row="",any=false;for(var d=0;d<7;d++){var ds=add(start,w*7+d),dd=day(ds),inm=dd.getMonth()===mon.getMonth();if(inm)any=true;var L=by[ds]||[];
+    row+='<td class="'+(inm?"":"oth")+(ds===t?" tdy":"")+'"><div class="dn">'+dd.getDate()+'</div>'+L.slice(0,5).map(function(o){return '<div class="ci'+(o.s.kind==="task"?" tk":"")+(o.s.ev.status==="Cancelled"?" cx":"")+'">'+(o.s.kind==="task"?"&#9744; ":"")+E((o.s.time?fT(o.s.time)+" ":"")+o.s.title)+'</div>';}).join("")+(L.length>5?'<div class="ci more">+'+(L.length-5)+' more</div>':"")+'</td>';}
+    if(any||w<5)g+='<tr>'+row+'</tr>';}
+  g+='</tbody></table>';
+  function pc(o){
+    var s=o.s,dd=day(o.date),ev=s.kind==="ev"?s.ev:null,ar=ev&&window.poArrive?window.poArrive.of(ev):"";
+    var tm=s.time?(ar?"Arrive "+fT(ar)+" · ":"")+fT(s.time)+(ev&&ev.endTime?" – "+fT(ev.endTime):""):(s.kind==="task"?"Any time":"All day");
+    var meta=[s.place?"<b>"+E(s.place)+"</b>":"",ev&&ev.status&&ev.status!=="Scheduled"?E(ev.status):"",s.how==="part"?"Mentions first or last name only":""].filter(Boolean);
+    return '<div class="pcard'+(s.kind==="task"?" tk":"")+(ev&&ev.status==="Cancelled"?" cx":"")+'"><div class="pwhen"><div class="pwd">'+E(dd.toLocaleDateString(undefined,{weekday:"short"}))+'</div><div class="pmd">'+E(dd.toLocaleDateString(undefined,{month:"short",day:"numeric"}))+'</div><div class="pyr">'+dd.getFullYear()+'</div><div class="ptm">'+E(tm)+'</div></div>'+
+      '<div class="pmain"><div class="pttl">'+E(s.title)+'<span class="pkind">'+E(s.kind==="task"?"Do List":(s.type||"Event"))+'</span></div>'+(meta.length?'<div class="pmeta">'+meta.join(" &nbsp;&middot;&nbsp; ")+'</div>':"")+(ev&&ev.notes?'<div class="pmeta">'+E(ev.notes)+'</div>':"")+'</div></div>';
+  }
+  function list(t2,L){return '<h2 class="sec">'+E(t2)+' <span>'+L.length+'</span></h2>'+(L.length?'<div class="pcards">'+L.map(pc).join("")+'</div>':'<div class="none">Nothing here.</div>');}
+  var title="Only: "+Q;
+  return '<header class="rh"><div class="rl"><div class="brand">Plan and Organizer</div><h1>'+E(title)+'</h1><div class="sub">'+E(mname)+' &middot; '+inMonth.length+' item'+(inMonth.length===1?"":"s")+' this month &middot; '+up.length+' upcoming &middot; '+past.length+' past</div></div>'+
+    '<div class="rr">'+(who?'<div><span>Prepared for</span><b>'+who+'</b></div>':"")+'<div><span>Printed</span><b>'+E(n.toLocaleDateString(undefined,{month:"long",day:"numeric",year:"numeric"}))+' at '+E(n.toLocaleTimeString(undefined,{hour:"numeric",minute:"2-digit"}))+'</b></div></div></header>'+
+    g+'<div class="pb"></div>'+list("Upcoming — "+Q,up.slice(0,200))+(past.length?list("Past — "+Q,past.slice(0,100)):"")+
+    '<footer class="rf">Plan and Organizer &middot; '+E(title)+'</footer>';
+}
+window.addEventListener("beforeprint",function(){
+  if(!Q||!V.classList.contains("on")||!V.classList.contains("soOn"))return;
+  var host=document.querySelector(".ppmRep");
+  if(!host||!document.body.classList.contains("ppmRepOn")||!host.querySelector("table.cal"))return;   /* only the month report, never Print this day */
+  if(!mon){var d0=new Date();mon=new Date(d0.getFullYear(),d0.getMonth(),1);}
+  host.innerHTML=rep();
+});
 window.poShowOnly={how:how,find:function(q){return found(q).map(function(s){return {title:s.title,how:s.how};});}};
 })();
 </script>
