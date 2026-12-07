@@ -1647,6 +1647,11 @@ var S_STR={type:"string"},S_BOOL={type:"boolean"},S_NUM={type:"number"};
 var TOOLS=[
  {name:"search_planner",description:"Look up the owner's saved data: calendar events/appointments, Do List tasks, contacts, sent emails, or files in My Files. Use before changing or emailing existing items (to get their ids and details). With from/to dates, events are listed per occurrence in that range.",
   input_schema:{type:"object",properties:{kind:{type:"string",enum:["events","tasks","contacts","sent","files","all"]},query:{type:"string",description:"words to match; empty = everything"},from:{type:"string",description:"YYYY-MM-DD"},to:{type:"string",description:"YYYY-MM-DD"},include_done:{type:"boolean",description:"tasks: include completed"}},required:["kind"]}},
+ /* (added Dec 6, 2026, owner approved) read received emails in the Email tab's Inbox */
+ {name:"search_inbox",description:"Search the owner's Email Inbox: emails he RECEIVED (including emails brought in from his Gmail) and Gmail sent mail if it was brought in. Matches name, email address, subject, words in the message and label. Returns a short list with ids; use read_email to read one in full.",
+  input_schema:{type:"object",properties:{query:{type:"string",description:"words to match; empty = everything"},from:{type:"string",description:"YYYY-MM-DD, emails on or after this date"},to:{type:"string",description:"YYYY-MM-DD, emails on or before this date"},label:{type:"string",description:"only this label, for example Gmail or Lawyer"},show:{type:"string",enum:["received","sent","all"],description:"default received"},unread_only:S_BOOL,limit:{type:"number",description:"how many to return, default 25, most 60"}}}},
+ {name:"read_email",description:"Read one Inbox email in full by its id (from search_inbox): sender, recipients, date, label, attachment names and the whole message.",
+  input_schema:{type:"object",properties:{id:S_STR},required:["id"]}},
  {name:"add_events",description:"Add one or more calendar events/appointments.",
   input_schema:{type:"object",properties:{events:{type:"array",items:{type:"object",properties:{title:S_STR,date:{type:"string",description:"YYYY-MM-DD"},time:{type:"string",description:"HH:MM 24h, empty for all day"},end_time:S_STR,type:S_STR,location:S_STR,notes:S_STR,repeat:{type:"string",enum:["none","daily","weekly","monthly","yearly"]},until:S_STR,remind_minutes:{type:"number",description:"minutes before; -1 none"},remind_email_me:S_BOOL,remind_email_to:{type:"array",items:S_STR,description:"contact names or email addresses to email the reminder to"}},required:["title","date"]}}},required:["events"]}},
  {name:"update_event",description:"Change an existing event by id (only the fields given). status can be Scheduled, Completed or Cancelled.",
@@ -1689,6 +1694,26 @@ function taskOut(t){return {id:t.id,text:t.text,done:!!t.done,category:t.cat,pri
 function ctOut(c){return {id:c.id,title:c.title||"",name:c.name,email:c.email||"",phone:c.phone||"",group:c.group||"",address:c.addr||"",birthday:c.bday||"",notes:c.notes||""};}
 function match(q,s){q=String(q||"").toLowerCase().trim();if(!q)return true;s=String(s).toLowerCase();return q.split(/\s+/).every(function(w){return s.indexOf(w)>=0;});}
 var TOOL={
+ /* (added Dec 6, 2026, owner approved) Inbox emails are saved one per record (ppm_mail_<id>) by the Email tab */
+ search_inbox:function(a){
+  var L=[];try{for(var i=0;i<localStorage.length;i++){var k=localStorage.key(i);if(k&&k.indexOf("ppm_mail_")===0){try{var m=JSON.parse(localStorage.getItem(k)||"null");if(m&&m.id)L.push(m);}catch(e){}}}}catch(e){}
+  var show=a.show||"received",q=a.query||"",lab=(a.label||"").toLowerCase(),lim=Math.min(Math.max(+a.limit||25,1),60);
+  var hit=L.filter(function(m){
+    var d=String(m.date||"").slice(0,10),loc=m.date?iso(new Date(m.date)):d;
+    if(show==="received"&&m.dir==="out")return false;if(show==="sent"&&m.dir!=="out")return false;
+    if(a.unread_only&&(m.read||m.dir==="out"))return false;if(lab&&String(m.label||"").toLowerCase()!==lab)return false;
+    if(isDate(a.from)&&loc<a.from)return false;if(isDate(a.to)&&loc>a.to)return false;
+    return match(q,[m.fromName,m.from,(m.to||[]).join(" "),(m.cc||[]).join(" "),m.subject,m.label,m.body].join(" "));
+  }).sort(function(x,y){return String(y.date).localeCompare(String(x.date));});
+  return JSON.stringify({total_in_inbox:L.length,matched:hit.length,emails:hit.slice(0,lim).map(function(m){
+    return {id:m.id,date:m.date?new Date(m.date).toLocaleString():"",from:(m.fromName?m.fromName+" ":"")+(m.from?"<"+m.from+">":""),to:(m.to||[]).join(", "),subject:m.subject||"(no subject)",label:m.label||"",received:m.dir!=="out",unread:m.dir!=="out"&&!m.read,attachments:m.attachments||[],snippet:String(m.body||"").replace(/\s+/g," ").slice(0,220)};})});
+ },
+ read_email:function(a){
+  var m=null;try{m=JSON.parse(localStorage.getItem("ppm_mail_"+String(a.id||""))||"null");}catch(e){}
+  if(!m)return {error:"No Inbox email with that id. Use search_inbox to find it."};
+  var body=String(m.body||"");
+  return JSON.stringify({id:m.id,date:m.date?new Date(m.date).toLocaleString():"",from:(m.fromName?m.fromName+" ":"")+(m.from?"<"+m.from+">":""),from_email:m.from||"",to:m.to||[],cc:m.cc||[],subject:m.subject||"(no subject)",label:m.label||"",received:m.dir!=="out",attachments:m.attachments||[],message:body.length>20000?body.slice(0,20000)+"\n[the rest of this long email is in Gmail]":body});
+ },
  search_planner:function(a){
   var k=a.kind||"all",q=a.query||"",out={};
   if(k==="events"||k==="all"){
