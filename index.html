@@ -5354,5 +5354,173 @@ function watch(){
 if(!watch()){var n=0,iv=setInterval(function(){if(watch()||++n>40)clearInterval(iv);},250);}
 })();
 </script>
+<script>/* (added Dec 6, 2026) CALENDAR "SHOW ONLY": type a person's first name, last name or full name, or an office,
+   business or place, and the Calendar shows only what belongs to them (owner's request). No AI and no API key.
+   Matches the words in titles (Roland's Appointment = Roland), place, notes, the person picked for reminder calls and
+   reminder emails, Do List tasks and birthdays. Reads only; changes nothing. Its own section; the Calendar is not changed. */
+(function(){
+"use strict";
+var C=window.poCore;if(!C)return;
+function $(id){return document.getElementById(id);}
+function E(x){return String(x==null?"":x).replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];});}
+function pad(n){return (n<10?"0":"")+n;}
+function iso(d){return d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate());}
+function day(s){var p=String(s).split("-");return new Date(+p[0],+p[1]-1,+p[2]);}
+function add(s,n){var d=day(s);d.setDate(d.getDate()+n);return iso(d);}
+function today(){return iso(new Date());}
+function fT(t){var m=/^(\d{1,2}):(\d{2})/.exec(t||"");if(!m)return "";var h=+m[1];return ((h%12)||12)+":"+m[2]+(h<12?" AM":" PM");}
+function fD(s){var d=day(s);return d.toLocaleDateString(undefined,{weekday:"short",month:"short",day:"numeric",year:"numeric"});}
+var PAL=["#1B55A6","#0F7C80","#6A3FA0","#B8336A","#C2410C","#15803D","#0E7490","#7C2D12","#4B5563"];
+function color(type){var t=C.data().settings.eventTypes||[],i=t.indexOf(type);return PAL[(i<0?PAL.length-1:i)%PAL.length];}
+
+/* ---------- matching (no AI) ---------- */
+function words(s){return String(s||"").toLowerCase().replace(/[’']s\b/g," ").replace(/[^a-z0-9@.À-ɏ]+/g," ").split(" ").filter(Boolean);}
+function contactById(id){return (C.data().contacts||[]).filter(function(c){return c.id===id;})[0];}
+function textOf(ev){
+  var D=C.data(),parts=[ev.title,ev.location,ev.notes,ev.type];
+  if(ev.linkCall&&ev.linkCall.name)parts.push(ev.linkCall.name);
+  (ev.callPeople||[]).concat(ev.people||[]).forEach(function(id){var c=contactById(id);if(c)parts.push(c.name,c.email);});
+  if(ev.extra)parts.push(ev.extra);
+  return parts.join(" ");
+}
+/* "all" = every word found; "part" = only the first or last name found (for a full name typed) */
+function how(q,text){
+  var Q=words(q);if(!Q.length)return "";
+  var T=words(text),has=function(w){return T.some(function(t){return t===w||(w.length>=3&&t.indexOf(w)===0);});};
+  if(Q.every(has))return "all";
+  if(Q.length>=2&&(has(Q[0])||has(Q[Q.length-1])))return "part";
+  return "";
+}
+
+/* ---------- what is on the calendar ---------- */
+function nth(ev,n){
+  var d=day(ev.date),r=ev.repeat;
+  if(r==="daily")d.setDate(d.getDate()+n);else if(r==="weekly")d.setDate(d.getDate()+7*n);
+  else{var m=r==="monthly"?n:12*n,want=d.getDate();d.setDate(1);d.setMonth(d.getMonth()+m);d.setDate(Math.min(want,new Date(d.getFullYear(),d.getMonth()+1,0).getDate()));}
+  return iso(d);
+}
+function dates(ev,from,to){
+  var out=[];if(!ev.date)return out;var rep=ev.repeat||"none",until=ev.until||"9999-12-31";
+  if(rep==="none"){if(ev.date>=from&&ev.date<=to)out.push(ev.date);return out;}
+  for(var n=0;n<5000;n++){var d=nth(ev,n);if(d>to||d>until)break;if(d>=from)out.push(d);}
+  return out;
+}
+function sources(){
+  var D=C.data(),list=[];
+  (D.events||[]).forEach(function(ev){list.push({kind:"ev",ev:ev,text:textOf(ev),title:ev.title,type:ev.type||"",time:ev.allDay?"":(ev.time||""),place:ev.location||""});});
+  (D.contacts||[]).forEach(function(c){if(c.bday&&c.name)list.push({kind:"bd",ev:{id:"bd_"+c.id,date:c.bday,repeat:"yearly"},text:"Birthday "+c.name,title:"Birthday: "+c.name,type:"Birthday",time:"",place:"",cid:c.id});});
+  (D.tasks||[]).forEach(function(t){if(t.due)list.push({kind:"task",ev:{id:t.id,date:t.due,repeat:"none"},task:t,text:t.text+" "+(t.notes||"")+" "+(t.cat||""),title:t.text,type:"Do List",time:t.time||"",place:""});});
+  return list;
+}
+function found(q){return sources().map(function(s){var h=how(q,s.text);if(!h)return null;s.how=h;return s;}).filter(Boolean);}
+function occurrences(F,from,to){
+  var out=[];F.forEach(function(s){dates(s.ev,from,to).forEach(function(d){out.push({s:s,date:d});});});
+  out.sort(function(a,b){return (a.date+(a.s.time||"00:00")).localeCompare(b.date+(b.s.time||"00:00"));});
+  return out;
+}
+/* names to pick from: contacts, ride riders, names in titles ("Roland's ...") and places */
+function suggestions(){
+  var D=C.data(),seen={},out=[];
+  function put(v,kind){v=String(v||"").trim();if(v.length<2)return;var k=v.toLowerCase();if(seen[k])return;seen[k]=1;out.push({v:v,kind:kind});}
+  (D.contacts||[]).forEach(function(c){put(c.name,"Contact");});
+  try{var R=JSON.parse(localStorage.getItem("po_rides_v1")||"{}")||{};(R.appts||[]).concat(R.rides||[]).forEach(function(x){if(x.rider&&x.rider!=="Me")put(x.rider,"Rides");});}catch(e){}
+  (D.events||[]).forEach(function(ev){
+    var m=String(ev.title||"").match(/\b([A-Z][a-zA-Z\-]+(?:\s+[A-Z][a-zA-Z\-]+)*)[’']s\b/g);
+    (m||[]).forEach(function(x){put(x.replace(/[’']s$/,""),"In a title");});
+    if(ev.linkCall&&ev.linkCall.name)put(ev.linkCall.name,"Reminder call");
+    if(ev.location)put(ev.location,"Place");
+  });
+  return out.sort(function(a,b){return a.v.localeCompare(b.v);});
+}
+
+/* ---------- screen ---------- */
+var st=document.createElement("style");
+st.textContent=
+  "#soBar{display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;background:linear-gradient(120deg,#0E253D,#1B3F8B 55%,#0F7C80);border-bottom:4px solid #E3B23C;border-radius:12px;padding:12px 14px;margin:0 0 12px;color:#fff}"+
+  "#soBar label{display:block;font-size:11px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:#DCE8F7;margin-bottom:4px}"+
+  "#soBar .f{flex:1 1 260px;margin:0}#soBar input{width:100%;box-sizing:border-box;border:0;border-radius:8px;padding:10px 12px;font:inherit;font-size:15px}"+
+  "#soBar button{border:0;border-radius:8px;padding:10px 16px;font:inherit;font-weight:800;cursor:pointer}"+
+  "#soGo{background:#E3B23C;color:#14324F}#soX{background:#fff;color:#14324F;display:none}#v-calendar.soOn #soX{display:inline-block}"+
+  "#v-calendar.soOn .calwrap{display:none}#soView{display:none}#v-calendar.soOn #soView{display:block}"+
+  ".soHead{display:flex;gap:12px;align-items:center;flex-wrap:wrap;background:#fff;border:1px solid #d9e0ea;border-left:7px solid #1B3F8B;border-radius:12px;padding:12px 14px;margin-bottom:12px}"+
+  ".soHead h2{margin:0;font-size:20px;color:#14324F;flex:1 1 200px;overflow-wrap:anywhere}.soHead .note{font-size:12.5px;color:#5A6B7C}"+
+  ".soSum{display:flex;gap:8px;flex-wrap:wrap}.soSum div{background:#EEF2F8;color:#14324F;border-radius:10px;padding:4px 11px;text-align:center;font-size:11px;font-weight:700}.soSum b{display:block;font-size:17px}"+
+  ".soNav{display:flex;gap:8px;align-items:center;margin-bottom:8px;flex-wrap:wrap}.soNav b{font-size:17px;color:#14324F;min-width:170px;text-align:center}"+
+  ".soGrid{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin-bottom:16px}"+
+  ".soGrid .dw{font-size:11px;font-weight:800;color:#5A6B7C;text-align:center;padding:3px 0}"+
+  ".soGrid .c{min-height:86px;background:#fff;border:1px solid #d9e0ea;border-radius:8px;padding:4px;overflow:hidden}.soGrid .c.o{opacity:.45}.soGrid .c.t{border:2px solid #E3B23C}"+
+  ".soGrid .n{font-size:12px;font-weight:800;color:#14324F;margin-bottom:2px}"+
+  ".soGrid .k{display:block;width:100%;text-align:left;border:0;border-radius:5px;color:#fff;font-size:11px;font-weight:700;padding:2px 5px;margin-bottom:2px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}"+
+  ".soSec{margin:6px 0 8px;font-size:12.5px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:#14324F;border-bottom:2px solid #E3B23C;padding-bottom:3px}"+
+  ".soCard{display:flex;background:#fff;border:1px solid #d9e0ea;border-left:7px solid var(--c);border-radius:11px;margin-bottom:9px;overflow:hidden}"+
+  ".soCard .d{flex:0 0 74px;background:#EEF2F8;color:var(--c);display:flex;flex-direction:column;align-items:center;justify-content:center;padding:8px 4px;font-weight:800;font-size:11px;text-transform:uppercase}.soCard .d b{font-size:24px;line-height:1.05}"+
+  ".soCard .m{flex:1;min-width:0;padding:8px 12px;overflow-wrap:anywhere}.soCard .ti{font-weight:800;font-size:15px;color:#1c2733}.soCard .ln{font-size:13px;color:#3d4a5c;margin-top:2px}"+
+  ".soCard .tg{display:inline-block;font-size:10.5px;font-weight:800;border-radius:20px;padding:1px 8px;margin-right:5px;background:#EEF2F8;color:var(--c);text-transform:uppercase}"+
+  ".soCard .tg.p{background:#FEF3C7;color:#92400e}.soCard .a{display:flex;align-items:center;padding:0 10px}.soEmpty{background:#fff;border:1px dashed #b8c3d1;border-radius:10px;padding:16px;color:#5A6B7C;text-align:center}"+
+  "@media(max-width:700px){.soGrid .c{min-height:60px}.soGrid .k{font-size:10px}}";
+document.head.appendChild(st);
+
+var V=$("v-calendar");if(!V)return;
+var bar=document.createElement("div");bar.id="soBar";
+bar.innerHTML='<div class="f"><label for="soQ">&#128269; Show only a person or place</label><input id="soQ" list="soList" autocomplete="off" placeholder="First name, last name, full name, office or business…"><datalist id="soList"></datalist></div>'+
+  '<button id="soGo" type="button">Show only</button><button id="soX" type="button">&#10005; Show everything</button>';
+var view=document.createElement("div");view.id="soView";
+var wrap=V.querySelector(".calwrap");V.insertBefore(bar,wrap);V.insertBefore(view,wrap);
+var Q="",mon=null;
+function fillList(){$("soList").innerHTML=suggestions().map(function(x){return '<option value="'+E(x.v)+'">'+E(x.kind)+'</option>';}).join("");}
+$("soQ").addEventListener("focus",fillList);
+$("soQ").addEventListener("keydown",function(e){if(e.key==="Enter"){e.preventDefault();go();}});
+$("soQ").addEventListener("input",function(){if(!this.value.trim()&&Q)clear();});
+$("soQ").addEventListener("change",function(){if(this.value.trim())go();});
+$("soGo").onclick=go;$("soX").onclick=clear;
+function go(){var q=$("soQ").value.trim();if(!q){$("soQ").focus();return;}Q=q;mon=null;try{sessionStorage.setItem("po_showonly",q);}catch(e){}paint();}
+function clear(){Q="";$("soQ").value="";try{sessionStorage.removeItem("po_showonly");}catch(e){}V.classList.remove("soOn");view.innerHTML="";
+  var b=document.querySelector('#menu [data-tab="calendar"]');if(b&&V.classList.contains("on"))b.click();}
+function paint(){
+  if(!Q)return;
+  V.classList.add("soOn");
+  var F=found(Q),t=today();
+  if(!mon){var nx=occurrences(F,t,add(t,730))[0];var d0=day(nx?nx.date:t);mon=new Date(d0.getFullYear(),d0.getMonth(),1);}
+  var first=new Date(mon.getFullYear(),mon.getMonth(),1),from=iso(new Date(mon.getFullYear(),mon.getMonth(),1-first.getDay())),to=add(from,41);
+  var inMonth=occurrences(F,from,to),by={};inMonth.forEach(function(o){(by[o.date]=by[o.date]||[]).push(o);});
+  var up=occurrences(F,t,add(t,730)),past=occurrences(F,add(t,-730),add(t,-1)).reverse();
+  var part=F.some(function(s){return s.how==="part";});
+  var h='<div class="soHead"><h2>Only: '+E(Q)+'</h2><div class="soSum"><div><b>'+up.length+'</b>Upcoming</div><div><b>'+past.length+'</b>Past</div><div><b>'+F.length+'</b>Saved items</div></div>'+
+    '<div class="note" style="flex-basis:100%">'+(F.length?"Showing only items that mention "+E(Q)+" in the title, place, notes or the people picked for reminders."+(part?" Items marked <b>first or last name</b> mention only part of the name.":""):"Nothing on the Calendar or Do List mentions “"+E(Q)+"”. Check the spelling, or try only the first name or last name.")+'</div></div>';
+  if(F.length){
+    h+='<div class="soNav"><button class="ghost" id="soP">&lsaquo;</button><b>'+E(mon.toLocaleDateString(undefined,{month:"long",year:"numeric"}))+'</b><button class="ghost" id="soN">&rsaquo;</button><button class="ghost" id="soT">Today</button></div><div class="soGrid">';
+    ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"].forEach(function(n){h+='<div class="dw">'+n+'</div>';});
+    for(var i=0;i<42;i++){var ds=add(from,i),d=day(ds);
+      h+='<div class="c'+(d.getMonth()!==mon.getMonth()?" o":"")+(ds===t?" t":"")+'"><div class="n">'+d.getDate()+'</div>'+(by[ds]||[]).map(function(o){
+        return '<button type="button" class="k" style="background:'+(o.s.kind==="task"?"#4B5563":color(o.s.type))+'" data-so="'+E(o.s.kind)+'|'+E(o.s.ev.id)+'" title="'+E(o.s.title)+'">'+(o.s.time?E(fT(o.s.time).replace(":00","").replace(" ",""))+" ":"")+E(o.s.title)+'</button>';}).join("")+'</div>';}
+    h+='</div>';
+    h+='<div class="soSec">Upcoming ('+up.length+')</div>'+(up.length?up.slice(0,100).map(card).join(""):'<div class="soEmpty">Nothing coming up.</div>');
+    if(past.length)h+='<div class="soSec" style="margin-top:14px">Past ('+past.length+')</div>'+past.slice(0,60).map(card).join("");
+  }
+  view.innerHTML=h;
+  if($("soP")){$("soP").onclick=function(){mon=new Date(mon.getFullYear(),mon.getMonth()-1,1);paint();};$("soN").onclick=function(){mon=new Date(mon.getFullYear(),mon.getMonth()+1,1);paint();};$("soT").onclick=function(){var d=new Date();mon=new Date(d.getFullYear(),d.getMonth(),1);paint();};}
+}
+function card(o){
+  var s=o.s,d=day(o.date),c=s.kind==="task"?"#4B5563":color(s.type),ev=s.kind==="ev"?s.ev:null;
+  var arrive=ev&&window.poArrive?window.poArrive.of(ev):"";
+  var time=s.time?(arrive?"Arrive "+fT(arrive)+" · Start ":"")+fT(s.time)+(ev&&ev.endTime?" to "+fT(ev.endTime):""):"All day";
+  return '<div class="soCard" style="--c:'+c+'"><div class="d">'+E(d.toLocaleDateString(undefined,{month:"short"}))+'<b>'+d.getDate()+'</b>'+E(d.toLocaleDateString(undefined,{weekday:"short"}))+'</div>'+
+    '<div class="m"><div><span class="tg">'+E(s.type||"Event")+'</span>'+(ev&&ev.status&&ev.status!=="Scheduled"?'<span class="tg">'+E(ev.status)+'</span>':"")+(s.how==="part"?'<span class="tg p">first or last name</span>':"")+'</div>'+
+    '<div class="ti">'+E(s.title)+'</div><div class="ln">'+E(fD(o.date))+' · '+E(time)+'</div>'+(s.place?'<div class="ln">&#128205; '+E(s.place)+'</div>':"")+'</div>'+
+    '<div class="a"><button type="button" class="ghost sm" data-so="'+E(s.kind)+'|'+E(s.ev.id)+'">Open</button></div></div>';
+}
+view.addEventListener("click",function(e){
+  var b=e.target.closest("[data-so]");if(!b)return;var p=b.getAttribute("data-so").split("|"),k=p[0],id=p.slice(1).join("|");
+  if(k==="ev"&&C.editEvent)C.editEvent(id);else if(k==="task"&&C.editTask)C.editTask(id);
+  else if(k==="bd"){var cb=document.querySelector('#menu [data-tab="contacts"]');if(cb)cb.click();}
+});
+/* keep the view fresh when the Calendar tab is opened again, and after changes made elsewhere */
+var wasOn=V.classList.contains("on");
+new MutationObserver(function(){var on=V.classList.contains("on");if(on&&!wasOn&&Q)paint();wasOn=on;}).observe(V,{attributes:true,attributeFilter:["class"]});
+window.addEventListener("storage",function(e){if(e.key==="ppm_data_v1"&&Q)paint();});
+try{var last=sessionStorage.getItem("po_showonly");if(last){$("soQ").value=last;Q=last;paint();}}catch(e){}
+window.poShowOnly={how:how,find:function(q){return found(q).map(function(s){return {title:s.title,how:s.how};});}};
+})();
+</script>
 </body>
 </html>
