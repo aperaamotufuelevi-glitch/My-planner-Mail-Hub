@@ -5637,5 +5637,223 @@ window.addEventListener("storage",function(e){if(e.key==="ppm_data_v1"||e.key===
 window.poAutoCall={who:function(t){var c=who(t,C.data());return c?c.name:"";},run:run};
 })();
 </script>
+<script>/* (added Dec 7, 2026) 💬 TEXT MESSAGES received on the owner's SignalWire number (owner's request, SignalWire ticket 71960).
+   - Email tab → "💬 Texts": conversations by person (names from Contacts), pictures and videos shown with Download,
+     search, unread count, delete. Checks for new texts every 30 seconds while this page is open.
+   - Receive only: SignalWire does not allow sending texts without registration, so there is no Send or Reply here.
+   - A text that mentions an appointment, meeting or event with a date and time goes to the same
+     "Waiting for your approval" box as emails (Email → Inbox); nothing is added to the Calendar without Approve.
+   - Settings → "💬 Text messages": turn receiving On / Off (changes only the number's text setting at SignalWire).
+   - Texts are kept on the owner's server (My Cloud Hub server), not in this page. No AI and no API key. Its own section. */
+(function(){
+"use strict";
+var C=window.poCore;if(!C)return;
+var SEEN="po_sms_seen_v1",PEND="po_gmail_pending_v1";
+function $(id){return document.getElementById(id);}
+function E(x){return String(x==null?"":x).replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];});}
+function rd(k){try{return JSON.parse(localStorage.getItem(k))||{};}catch(e){return {};}}
+function jget(k,d){try{var v=JSON.parse(localStorage.getItem(k)||"null");return v==null?d:v;}catch(e){return d;}}
+function jset(k,v){try{localStorage.setItem(k,JSON.stringify(v));}catch(e){}}
+function toast(t,k,ms){try{C.toast(t,k,ms);}catch(e){}}
+function creds(){   /* the same server sign-in the planner already uses on this device */
+  var sec=rd("myCloudHub.secrets"),own=rd("myCloudSync.v1"),hub=rd("myCloudHub.v1").settings||{};
+  var url=own.url||location.origin,pw=own.pw||sec.serverPassword||hub.serverPassword;
+  if(!own.url&&hub.serverUrl&&!/\/apps\//.test(location.pathname))url=hub.serverUrl;
+  return pw&&/^https?:/.test(url)?{url:url.replace(/\/+$/,""),pw:pw}:null;
+}
+function api(path,body,raw){
+  var c=creds();if(!c)return Promise.reject(new Error("This device is not signed in to your server. Open Plan and Organizer from My Cloud Hub."));
+  return fetch(c.url+"/api/texts/"+path,{method:body?"POST":"GET",headers:{"Authorization":"Bearer "+c.pw,"Content-Type":"application/json"},body:body?JSON.stringify(body):undefined,cache:"no-store"})
+    .then(function(r){if(!r.ok)return r.json().catch(function(){return {};}).then(function(d){throw new Error(d.error||("Server error "+r.status));});return raw?r:r.json();});
+}
+function digits(s){var d=String(s||"").replace(/\D/g,"");return d.length>10?d.slice(-10):d;}
+function fmtNum(s){var d=String(s||"").replace(/\D/g,"");if(d.length===11&&d[0]==="1")d=d.slice(1);return d.length===10?"("+d.slice(0,3)+") "+d.slice(3,6)+"-"+d.slice(6):String(s||"Unknown");}
+function who(num){
+  var k=digits(num);if(!k)return null;
+  return (C.data().contacts||[]).filter(function(c){return [c.phone].concat((c.morePhones||[]).map(function(x){return x&&x.value;})).some(function(p){return p&&digits(p)===k;});})[0]||null;
+}
+function nameOf(num){var c=who(num);return c?c.name:fmtNum(num);}
+function when(t){var d=new Date(t),n=new Date();return d.toDateString()===n.toDateString()?d.toLocaleTimeString([], {hour:"numeric",minute:"2-digit"}):d.toLocaleDateString([], {month:"short",day:"numeric"})+(d.getFullYear()!==n.getFullYear()?" "+d.getFullYear():"")+", "+d.toLocaleTimeString([], {hour:"numeric",minute:"2-digit"});}
+function size(n){n=+n||0;return n>=1048576?(n/1048576).toFixed(1)+" MB":n>=1024?Math.round(n/1024)+" KB":n+" bytes";}
+
+var texts=[],state={on:false,number:""},cur=null,q="",show="all",loaded=false,busy=false,blobs={},isOpen=false;
+
+/* ---------- screen ---------- */
+var st=document.createElement("style");
+st.textContent=
+  "#smsWrap{display:none}#smsBar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:linear-gradient(120deg,#0E253D,#1B3F8B 55%,#0F7C80);border-bottom:4px solid #E3B23C;color:#fff;border-radius:12px;padding:12px 14px;margin-bottom:12px}"+
+  "#smsBar .t{flex:1 1 220px;font-size:13.5px}#smsBar select{width:auto!important;flex:0 0 auto}#smsBar input{width:auto!important;min-width:180px}#smsBar button{flex:0 0 auto}#smsBar .t b{font-size:16px;display:block}#smsBar input,#smsBar select{border:0;border-radius:8px;padding:8px 10px;font:inherit}"+
+  "#smsBar button{border:0;border-radius:8px;padding:8px 14px;font:inherit;font-weight:800;cursor:pointer;background:#E3B23C;color:#14324F}"+
+  ".smsGrid{display:grid;grid-template-columns:minmax(220px,320px) 1fr;gap:12px}@media(max-width:760px){.smsGrid{grid-template-columns:1fr}}"+
+  ".smsList{background:#fff;border:1px solid #d9e0ea;border-radius:12px;overflow:auto;max-height:70vh}"+
+  ".smsP{display:flex;gap:10px;align-items:center;padding:10px 12px;border-bottom:1px solid #eef1f5;cursor:pointer}.smsP:hover{background:#f4f7fb}.smsP.on{background:#e8f0fd;border-left:5px solid #1B3F8B}"+
+  ".smsAv{flex:0 0 38px;height:38px;border-radius:50%;background:#1B3F8B;color:#fff;display:flex;align-items:center;justify-content:center;font-weight:800}"+
+  ".smsP .m{flex:1;min-width:0}.smsP .n{font-weight:800;color:#14324F;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.smsP .s{font-size:12.5px;color:#5A6B7C;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}"+
+  ".smsP .w{font-size:11px;color:#5A6B7C;text-align:right}.smsP .u{display:inline-block;background:#B3261E;color:#fff;border-radius:10px;font-size:11px;font-weight:800;padding:0 7px;margin-top:3px}"+
+  ".smsThread{background:#f6f9fc;border:1px solid #d9e0ea;border-radius:12px;min-height:300px;max-height:70vh;overflow:auto;display:flex;flex-direction:column}"+
+  ".smsTh{position:sticky;top:0;background:#fff;border-bottom:1px solid #d9e0ea;padding:10px 14px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;z-index:1}.smsTh b{flex:1;font-size:16px;color:#14324F}"+
+  ".smsB{max-width:78%;margin:8px 14px;align-self:flex-start;background:#fff;border:1px solid #d9e0ea;border-left:5px solid #0F7C80;border-radius:4px 14px 14px 14px;padding:9px 12px;box-shadow:0 1px 3px rgba(19,41,75,.07)}"+
+  ".smsB.new{border-left-color:#B3261E}.smsB .tx{white-space:pre-wrap;overflow-wrap:anywhere;font-size:14.5px;color:#1c2733}.smsB .tm{font-size:11px;color:#5A6B7C;margin-top:5px;display:flex;gap:8px;flex-wrap:wrap;align-items:center}"+
+  ".smsB img{display:block;max-width:100%;max-height:320px;border-radius:8px;margin:6px 0;cursor:zoom-in;background:#eef2f7}.smsB video,.smsB audio{display:block;max-width:100%;margin:6px 0;border-radius:8px}"+
+  ".smsA{border:1px solid #1B3F8B;background:#fff;color:#1B3F8B;border-radius:7px;padding:3px 9px;font-size:12px;font-weight:700;cursor:pointer;text-decoration:none}.smsA.red{border-color:#B3261E;color:#B3261E}"+
+  ".smsEmpty{padding:24px;text-align:center;color:#5A6B7C}#smsView{position:fixed;inset:0;background:rgba(8,16,32,.94);z-index:9999;display:none;align-items:center;justify-content:center;flex-direction:column;gap:10px}#smsView.on{display:flex}#smsView img{max-width:94vw;max-height:84vh;object-fit:contain}";
+document.head.appendChild(st);
+
+function build(){
+  var bar=$("emTabOut"),em=$("v-email");if(!bar||!em||$("emTabSms"))return !!$("emTabSms");
+  var b=document.createElement("button");b.id="emTabSms";b.innerHTML='&#128172; Texts<span class="cnt" id="smsCnt" style="display:none"></span>';
+  bar.insertAdjacentElement("afterend",b);
+  var w=document.createElement("div");w.id="smsWrap";
+  w.innerHTML='<div id="smsBar"><div class="t"><b>&#128172; Text messages</b><span id="smsSt">Loading…</span></div>'+
+    '<input id="smsQ" type="search" placeholder="Search name, number or words" style="flex:1 1 200px">'+
+    '<select id="smsShow"><option value="all">All texts</option><option value="unread">Unread only</option><option value="known">From my contacts</option><option value="unknown">Unknown numbers</option><option value="pics">With pictures or videos</option></select>'+
+    '<button id="smsRef">&#128260; Check now</button></div><div class="smsGrid"><div class="smsList" id="smsList"></div><div class="smsThread" id="smsThread"><div class="smsEmpty">Pick a conversation.</div></div></div>';
+  var out=$("emOutWrap");(out?out.parentNode:em).insertBefore(w,out?out.nextSibling:null);
+  var v=document.createElement("div");v.id="smsView";v.innerHTML='<img id="smsVI" alt=""><div><a class="smsA" id="smsVD">&#11015;&#65039; Download</a> <button class="smsA" id="smsVX">&#10005; Close</button></div>';document.body.appendChild(v);
+  $("smsVX").onclick=function(){v.classList.remove("on");};v.onclick=function(e){if(e.target===v)v.classList.remove("on");};
+  b.onclick=function(){part(true);};
+  ["emTabIn","emTabOut"].forEach(function(id){var x=$(id);if(x)x.addEventListener("click",function(){part(false);});});
+  $("smsQ").oninput=function(){q=this.value.trim().toLowerCase();paintList();};
+  $("smsShow").onchange=function(){show=this.value;paintList();};
+  $("smsRef").onclick=function(){load(true);};
+  $("smsList").onclick=function(e){var p=e.target.closest("[data-p]");if(!p)return;cur=p.getAttribute("data-p");paintList();paintThread(true);};
+  $("smsThread").onclick=threadClick;
+  return true;
+}
+function part(on){
+  var w=$("smsWrap"),b=$("emTabSms");if(!w)return;
+  isOpen=on;w.style.display=on?"block":"none";b.classList.toggle("on",on);
+  if(on){["emTabIn","emTabOut"].forEach(function(id){var x=$(id);if(x)x.classList.remove("on");});["emInWrap","emOutWrap"].forEach(function(id){var x=$(id);if(x)x.style.display="none";});load(false);}
+}
+function people(){
+  var g={};
+  texts.forEach(function(t){var k=digits(t.from)||t.from||"?";(g[k]=g[k]||{key:k,num:t.from,items:[]}).items.push(t);});
+  return Object.keys(g).map(function(k){var p=g[k];p.items.sort(function(a,b){return b.at-a.at;});p.last=p.items[0];p.unread=p.items.filter(function(x){return !x.read;}).length;p.name=nameOf(p.num);p.known=!!who(p.num);return p;})
+    .sort(function(a,b){return b.last.at-a.last.at;});
+}
+function paintCount(){
+  var n=texts.filter(function(t){return !t.read;}).length,c=$("smsCnt");
+  if(c){c.style.display=n?"":"none";c.textContent=n;}
+}
+function paintList(){
+  var L=$("smsList");if(!L)return;
+  var P=people().filter(function(p){
+    if(show==="unread"&&!p.unread)return false;if(show==="known"&&!p.known)return false;if(show==="unknown"&&p.known)return false;
+    if(show==="pics"&&!p.items.some(function(x){return x.media&&x.media.length;}))return false;
+    if(q&&(p.name+" "+p.num+" "+p.items.map(function(x){return x.body;}).join(" ")).toLowerCase().indexOf(q)<0)return false;
+    return true;
+  });
+  if(!P.length){L.innerHTML='<div class="smsEmpty">'+(texts.length?"No texts match.":(state.on?"No texts yet. Texts sent to "+E(fmtNum(state.number))+" will show here.":"Receiving texts is Off. Turn it on in Settings → &#128172; Text messages."))+'</div>';return;}
+  L.innerHTML=P.map(function(p){var l=p.last;return '<div class="smsP'+(p.key===cur?" on":"")+'" data-p="'+E(p.key)+'"><div class="smsAv">'+E((p.known?p.name:"#").charAt(0).toUpperCase())+'</div>'+
+    '<div class="m"><div class="n">'+E(p.name)+'</div><div class="s">'+(l.media&&l.media.length?"&#128247; ":"")+E(l.body||(l.media&&l.media.length?"Picture or video":""))+'</div></div>'+
+    '<div class="w">'+E(when(l.at))+(p.unread?'<br><span class="u">'+p.unread+'</span>':"")+'</div></div>';}).join("");
+}
+function paintThread(markRead){
+  var T=$("smsThread");if(!T)return;
+  var p=people().filter(function(x){return x.key===cur;})[0];
+  if(!p){T.innerHTML='<div class="smsEmpty">Pick a conversation.</div>';return;}
+  var items=p.items.slice().sort(function(a,b){return a.at-b.at;});
+  T.innerHTML='<div class="smsTh"><b>'+E(p.name)+'</b><span style="font-size:12.5px;color:#5A6B7C">'+E(fmtNum(p.num))+(p.known?"":" · not in Contacts")+'</span>'+
+    '<button class="smsA" data-a="print">&#128424;&#65039; Print</button></div>'+
+    items.map(function(t){
+      return '<div class="smsB'+(t.read?"":" new")+'" data-id="'+E(t.id)+'">'+(t.body?'<div class="tx">'+E(t.body)+'</div>':"")+
+        (t.media||[]).map(function(m){var k=t.id+"/"+m.i;if(m.err)return '<div class="tm">&#9888;&#65039; A picture or video could not be saved ('+E(m.err)+').</div>';
+          var ty=m.type||"";return '<div data-m="'+E(k)+'" data-type="'+E(ty)+'">'+(/^video\//.test(ty)?'<video controls preload="metadata"></video>':/^audio\//.test(ty)?'<audio controls preload="metadata"></audio>':/^image\//.test(ty)?'<img alt="Picture">':'<div class="tm">&#128206; File ('+E(ty||"unknown type")+')</div>')+
+          '<div class="tm"><a class="smsA" data-dl="'+E(k)+'">&#11015;&#65039; Download</a> '+E(size(m.size))+'</div></div>';}).join("")+
+        '<div class="tm">'+E(new Date(t.at).toLocaleString([], {weekday:"short",month:"short",day:"numeric",year:"numeric",hour:"numeric",minute:"2-digit"}))+
+        ' <button class="smsA" data-a="cal">&#128197; Add to Calendar</button> <button class="smsA red" data-a="del">Delete</button></div></div>';
+    }).join("");
+  T.scrollTop=T.scrollHeight;
+  T.querySelectorAll("[data-m]").forEach(function(box){var k=box.getAttribute("data-m"),el=box.querySelector("img,video,audio");if(el)media(k).then(function(u){el.src=u;}).catch(function(){box.querySelector(".tm").insertAdjacentHTML("afterbegin","&#9888;&#65039; Could not load. ");});});
+  if(markRead){var ids=items.filter(function(t){return !t.read;}).map(function(t){return t.id;});if(ids.length){api("read",{ids:ids,read:true}).then(function(){texts.forEach(function(t){if(ids.indexOf(t.id)>=0)t.read=true;});paintCount();paintList();}).catch(function(){});}}
+}
+function media(k){
+  if(blobs[k])return Promise.resolve(blobs[k]);
+  var p=k.split("/");return api("media?id="+encodeURIComponent(p[0])+"&i="+encodeURIComponent(p[1]),null,true).then(function(r){return r.blob();}).then(function(b){blobs[k]=URL.createObjectURL(b);blobs[k+"#type"]=b.type;return blobs[k];});
+}
+function ext(type){var m=/\/([a-z0-9.+-]+)/i.exec(type||"");var e=m?m[1].toLowerCase():"bin";return ({jpeg:"jpg","quicktime":"mov","mpeg":"mp3","3gpp":"3gp"})[e]||e.replace(/[^a-z0-9]/g,"");}
+function threadClick(e){
+  var d=e.target.closest("[data-dl]");
+  if(d){e.preventDefault();var k=d.getAttribute("data-dl");media(k).then(function(u){var a=document.createElement("a");a.href=u;a.download="text-"+k.replace(/[^a-z0-9]+/gi,"-")+"."+ext(blobs[k+"#type"]);document.body.appendChild(a);a.click();a.remove();}).catch(function(x){toast(x.message,"bad");});return;}
+  var img=e.target.closest(".smsB img");
+  if(img&&img.src){$("smsVI").src=img.src;var k2=img.closest("[data-m]").getAttribute("data-m");$("smsVD").href=img.src;$("smsVD").download="text-"+k2.replace(/[^a-z0-9]+/gi,"-")+"."+ext(blobs[k2+"#type"]);$("smsView").classList.add("on");return;}
+  var b=e.target.closest("[data-a]");if(!b)return;var a=b.getAttribute("data-a");
+  if(a==="print"){printThread();return;}
+  var box=b.closest(".smsB"),id=box&&box.getAttribute("data-id"),t=texts.filter(function(x){return x.id===id;})[0];if(!t)return;
+  if(a==="del"){if(!confirm("Delete this text from Plan and Organizer? This cannot be undone."))return;
+    api("delete",{ids:[id]}).then(function(){texts=texts.filter(function(x){return x.id!==id;});paintCount();paintList();paintThread(false);toast("Text deleted.","good");}).catch(function(x){toast(x.message,"bad");});}
+  if(a==="cal"){var n=findAppt(t,true);if(!n)toast("No date and time found in this text. Add it on the Calendar by hand.","bad",6000);}
+}
+/* appointments in texts go to the same approval box as emails */
+function findAppt(t,tap){
+  if(!window.poGmail||!window.poGmail.find)return 0;
+  var name=nameOf(t.from),items=window.poGmail.find({id:"sms_"+t.id,gmailId:"sms-"+t.id,subject:"Text from "+name,body:t.body||"",date:new Date(t.at).toISOString(),from:t.from,fromName:name},[]);
+  if(tap&&!items.length){   /* tapped by hand: accept a date and time even without the word "appointment" */
+    items=window.poGmail.find({id:"sms_"+t.id,gmailId:"sms-"+t.id,subject:"Text from "+name,body:"appointment "+(t.body||""),date:new Date(t.at).toISOString(),from:t.from,fromName:name},[]);
+  }
+  if(!items.length)return 0;
+  items.forEach(function(x){x.title=x.title==="Text from "+name?(name+" — appointment"):x.title;x.subject="Text message";x.why="From a text message";delete x.mailId;});
+  var P=jget(PEND,[]),have=P.map(function(x){return x.gmailId+"|"+x.date+"|"+x.time;});
+  var add=items.filter(function(x){return have.indexOf(x.gmailId+"|"+x.date+"|"+x.time)<0;});
+  if(add.length){jset(PEND,P.concat(add));try{window.dispatchEvent(new StorageEvent("storage",{key:PEND}));}catch(e){}}
+  if(tap)toast(add.length?"📅 Added to “Waiting for your approval” in Email → Inbox. Approve it there.":"It is already waiting for your approval in Email → Inbox.","good",7000);
+  return add.length||items.length;
+}
+function printThread(){
+  var p=people().filter(function(x){return x.key===cur;})[0];if(!p)return;
+  var items=p.items.slice().sort(function(a,b){return a.at-b.at;});
+  var imgs=Array.prototype.slice.call(document.querySelectorAll("#smsThread [data-m] img")).filter(function(i){return i.src;}).reduce(function(o,i){o[i.closest("[data-m]").getAttribute("data-m")]=i.src;return o;},{});
+  var html='<!DOCTYPE html><html><head><meta charset="utf-8"><title>Texts — '+E(p.name)+'</title><style>@page{size:letter;margin:14mm}*{-webkit-print-color-adjust:exact;print-color-adjust:exact;box-sizing:border-box}body{font-family:Arial,Helvetica,sans-serif;color:#1c2733;font-size:11pt;margin:0}'+
+    '.top{background:linear-gradient(120deg,#0E253D,#1B3F8B 55%,#0F7C80);color:#fff;border-bottom:4px solid #E3B23C;border-radius:10px;padding:14pt 16pt;margin-bottom:12pt}.top h1{margin:0;font-size:17pt}.top div{font-size:10pt;opacity:.9;margin-top:3pt}'+
+    '.b{border:1px solid #d9e0ea;border-left:5px solid #0F7C80;border-radius:4px 12px 12px 12px;padding:8pt 10pt;margin:0 0 8pt;page-break-inside:avoid;max-width:85%}.b .t{white-space:pre-wrap;overflow-wrap:anywhere}.b .w{font-size:8.5pt;color:#5A6B7C;margin-top:4pt}.b img{max-width:100%;max-height:240pt;margin-top:5pt;border-radius:6px}</style></head><body>'+
+    '<div class="top"><h1>Text messages — '+E(p.name)+'</h1><div>'+E(fmtNum(p.num))+' &middot; '+items.length+' text'+(items.length===1?"":"s")+' &middot; Printed '+E(new Date().toLocaleString())+'</div></div>'+
+    items.map(function(t){return '<div class="b">'+(t.body?'<div class="t">'+E(t.body)+'</div>':"")+(t.media||[]).map(function(m){var u=imgs[t.id+"/"+m.i];return u?'<img src="'+u+'">':(m.type?'<div class="w">&#128206; '+E(m.type)+'</div>':"");}).join("")+'<div class="w">'+E(new Date(t.at).toLocaleString())+'</div></div>';}).join("")+'</body></html>';
+  var f=document.createElement("iframe");f.style.cssText="position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden";document.body.appendChild(f);
+  var d=f.contentWindow.document;d.open();d.write(html);d.close();
+  setTimeout(function(){try{f.contentWindow.focus();f.contentWindow.print();}catch(e){window.print();}setTimeout(function(){f.remove();},60000);},500);
+}
+/* ---------- loading ---------- */
+function load(tap){
+  if(busy)return;busy=true;if(tap&&$("smsSt"))$("smsSt").textContent="Checking…";
+  api("list?limit=500").then(function(r){
+    var before=texts.map(function(t){return t.id;}),fresh=(r.texts||[]).filter(function(t){return before.indexOf(t.id)<0;});
+    texts=r.texts||[];state.on=!!r.on;state.number=r.number||"";loaded=true;
+    if(!cur&&texts.length)cur=digits(texts[0].from)||texts[0].from;
+    paintStatus();paintCount();paintList();
+    if(isOpen)paintThread(true);
+    /* appointments in new texts → approval box (each text checked once) */
+    var seen=jget(SEEN,{}),found=0;
+    texts.forEach(function(t){if(seen[t.id])return;seen[t.id]=1;if(!t.read)found+=findAppt(t,false);});
+    jset(SEEN,seen);
+    var unreadNew=fresh.filter(function(t){return !t.read;});
+    if(before.length&&unreadNew.length)toast("💬 "+unreadNew.length+" new text"+(unreadNew.length>1?"s":"")+" from "+unreadNew.map(function(t){return nameOf(t.from);}).filter(function(v,i,a){return a.indexOf(v)===i;}).join(", ")+(found?". 📅 An appointment is waiting for your approval in Email → Inbox.":"."),"good",8000);
+  }).catch(function(e){if($("smsSt"))$("smsSt").textContent=e.message;if(tap)toast(e.message,"bad",7000);}).then(function(){busy=false;});
+}
+function paintStatus(){
+  var s=$("smsSt");if(s)s.innerHTML=state.on?"Receiving texts sent to <b style=\"display:inline;font-size:inherit\">"+E(fmtNum(state.number))+"</b> &middot; receive only":"Receiving is Off &middot; turn it on in Settings &rarr; &#128172; Text messages";
+  var ss=$("smsSetSt");if(ss)ss.innerHTML=state.on?'<span style="color:var(--green);font-weight:700">On</span> &mdash; texts sent to '+E(fmtNum(state.number))+' come into Email &rarr; &#128172; Texts.':'<span style="color:var(--red);font-weight:700">Off</span>';
+  if($("smsOn"))$("smsOn").style.display=state.on?"none":"";if($("smsOff"))$("smsOff").style.display=state.on?"":"none";
+}
+/* ---------- Settings card ---------- */
+function card(){
+  var v=$("v-settings");if(!v||$("smsSet"))return !!$("smsSet");
+  var col=v.querySelector(".twocol > div")||v,c=document.createElement("div");c.className="card";c.id="smsSet";
+  c.innerHTML='<h3>&#128172; Text messages</h3><div class="note" style="margin-bottom:8px">Texts sent to your SignalWire number come into Email &rarr; &#128172; Texts. Receive only: SignalWire does not allow sending texts without registration. Carrier fee per text received: about 1 to 2 cents (set by AT&amp;T and T-Mobile).</div>'+
+    '<div class="btns"><button class="primary" id="smsOn">Turn on receiving texts</button><button class="ghost" id="smsOff" style="display:none">Turn off</button><span class="note" id="smsSetSt">Checking…</span></div>';
+  col.appendChild(c);
+  $("smsOn").onclick=function(){if(!confirm("Turn on receiving texts?\n\nThis changes only your SignalWire number's text setting so texts come to your server and into Plan and Organizer. Your number's call setting is not changed. The old text setting is saved and put back if you turn this off."))return;
+    this.disabled=true;var b=this;api("on",{}).then(function(r){toast(r.msg,"good",7000);state.on=true;paintStatus();load(false);}).catch(function(e){toast(e.message,"bad",9000);}).then(function(){b.disabled=false;});};
+  $("smsOff").onclick=function(){if(!confirm("Turn off receiving texts? Texts already received stay."))return;
+    this.disabled=true;var b=this;api("off",{}).then(function(r){toast(r.msg,"good",7000);state.on=false;paintStatus();}).catch(function(e){toast(e.message,"bad",9000);}).then(function(){b.disabled=false;});};
+  api("status").then(function(r){state.on=!!r.on;state.number=r.number||"";paintStatus();}).catch(function(e){$("smsSetSt").textContent=e.message;});
+  return true;
+}
+function go(){var a=build(),b=card();return a&&b;}
+if(!go()){var n=0,iv=setInterval(function(){if(go()||++n>40)clearInterval(iv);},250);}
+setTimeout(function(){load(false);},1500);
+setInterval(function(){if(document.visibilityState==="visible")load(false);},30000);
+window.poTexts={reload:function(){load(true);},count:function(){return texts.length;}};
+})();
+</script>
 </body>
 </html>
