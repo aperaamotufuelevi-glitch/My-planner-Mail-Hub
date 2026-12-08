@@ -2141,6 +2141,7 @@ window.poCore={data:function(){return D;},save:save,sendEmail:sendEmail,toast:to
     return filesToBlocks([f]).then(function(blocks){return ai(blocks.concat([{type:"text",text:"Look only for appointments that have a printed check-in time, arrive time or arrive-by clock time. Reply with JSON only: an array of objects {\"date\":\"YYYY-MM-DD\",\"start\":\"HH:MM appointment start time, or empty if none is printed\",\"arrive\":\"HH:MM check-in or arrive time\"}. Use 24-hour time. Never calculate or guess a time. If there are none, reply []. If the year is missing use the next upcoming one from today ("+today()+")."}]),"You read times from files exactly. Never invent anything that is not in the files.",4000);})
       .then(function(out){var arr=parseJSON(out);return Array.isArray(arr)?arr:[];});},
   editContact:function(id){show("contacts");var b=document.querySelector('#ctList [data-cedit="'+id+'"]');if(b)b.click();}}; /* (added) used by the Rides section */
+window.poCore.agent={tools:TOOLS,run:TOOL,note:addNote}; /* (added Dec 7, 2026, owner approved) lets the separate "Set a reminder" section add its own AI tool; nothing existing changes */
 $("hlBtn").onclick=hClick;$("hlBtn").onmouseenter=function(){if(hLink())hArm(true);};$("hlBtn").onmouseleave=function(){hArm(false);};
 $("hlOpen").onclick=hOpen;$("calHealth").onclick=hOpen;
 $("hlUrl").onchange=function(){D.settings.healthUrl=this.value.trim();save();};
@@ -5957,6 +5958,253 @@ new MutationObserver(function(){var on=V.classList.contains("on");if(on&&!wasOn)
 window.addEventListener("storage",function(e){if(e.key==="myCloudHub.v1")lockIfNeeded();});
 lockIfNeeded();
 window.poSettingsLock={locked:function(){return V.classList.contains("poLocked");},on:function(){return cfg().on;}};
+})();
+</script>
+<script>/* (added Dec 7, 2026, owner approved) AI ASSISTANT → "SET A REMINDER" (its own tool; the other tools and the Assistant's wording are unchanged).
+   - "Remind me to …" goes on the Calendar with a reminder call, so the hub server puts it in My Cloud Hub → Reminder Calls.
+   - With no time given, the tool refuses and the Assistant asks the owner for the time (owner's choice).
+   - The call is at the time unless he says otherwise ("an hour before", "the day before"). */
+(function(){"use strict";
+var C=window.poCore;if(!C||!C.agent)return;
+var A=C.agent,S_STR={type:"string"};
+var REMINDS=["0","10","30","60","120","1440","2880","10080"];
+function isDate(x){if(!/^\d{4}-\d{2}-\d{2}$/.test(x||""))return false;var p=x.split("-"),d=new Date(+p[0],+p[1]-1,+p[2]);return d.getMonth()===+p[1]-1;}
+function isTime(x){return /^([01]\d|2[0-3]):[0-5]\d$/.test(x||"");}
+function near(n){n=Number(n);if(n==null||isNaN(n))return "0";if(n<0)return "0";var b=REMINDS[0];REMINDS.forEach(function(r){if(Math.abs(+r-n)<Math.abs(+b-n))b=r;});return b;}
+function uid(){return Date.now().toString(36)+Math.random().toString(36).slice(2,7);}
+function today(){var d=new Date();return d.getFullYear()+"-"+("0"+(d.getMonth()+1)).slice(-2)+"-"+("0"+d.getDate()).slice(-2);}
+function fmtT(t){var p=t.split(":"),h=+p[0];return ((h%12)||12)+":"+p[1]+" "+(h<12?"AM":"PM");}
+function fmtD(s){var p=s.split("-");return new Date(+p[0],+p[1]-1,+p[2]).toLocaleDateString([], {weekday:"short",month:"short",day:"numeric",year:"numeric"});}
+function callCfg(){try{return JSON.parse(localStorage.getItem("po_calls_v1")||"null")||{};}catch(e){return {};}}
+function pick(list,want,def){if(want){var w=String(want).toLowerCase();for(var i=0;i<list.length;i++)if(list[i].toLowerCase()===w)return list[i];}return def;}
+A.tools.push({name:"set_reminder",
+  description:"Use this whenever the owner says \"remind me…\" (remind me to go somewhere, run errands, call someone, pay something, take something, etc.). It puts the reminder on his Calendar with a reminder PHONE CALL, which My Cloud Hub's Reminder Calls makes automatically. Use it instead of add_tasks or add_events for reminders. A date AND a time are required: if he did not say a time, do NOT guess — ask him what time, then call this tool. Resolve relative dates (\"tomorrow\", \"Friday\") from today's date. remind_minutes is how long before the time to call (0 = at the time, the default; 60 = 1 hour before; 1440 = 1 day before) — only set it if he says so.",
+  input_schema:{type:"object",properties:{reminders:{type:"array",items:{type:"object",properties:{
+    what:{type:"string",description:"what to remind him of, in his words, e.g. Go run my errands"},
+    date:{type:"string",description:"YYYY-MM-DD"},time:{type:"string",description:"HH:MM 24h — required"},
+    remind_minutes:{type:"number",description:"minutes before the time to call; default 0 (at the time)"},
+    location:S_STR,notes:S_STR,type:{type:"string",description:"calendar type if clear (Appointment, Meeting, Bill due, Call, Church, Travel, Event, Other); default Other"}},
+    required:["what","date","time"]}}},required:["reminders"]}});
+A.run.set_reminder=function(a){
+  var D=C.data(),ok=[],bad=[],ids=[],t0=today(),types=D.settings.eventTypes||["Other"];
+  (a.reminders||[]).forEach(function(r){
+    var what=String(r.what||"").trim();
+    if(!what){bad.push("A reminder had no words.");return;}
+    if(!isTime(r.time)){bad.push("“"+what+"”: no time was given. Ask the owner what time, then call set_reminder again.");return;}
+    if(!isDate(r.date)){bad.push("“"+what+"”: needs a real date (YYYY-MM-DD).");return;}
+    if(r.date<t0){bad.push("“"+what+"”: "+r.date+" is in the past. Ask the owner which date.");return;}
+    var ev={id:uid(),created:Date.now(),title:what,type:pick(types,r.type,pick(types,"Other",types[types.length-1])),date:r.date,time:r.time,endTime:"",allDay:false,
+      location:String(r.location||""),repeat:"none",until:"",notes:String(r.notes||""),remind:near(r.remind_minutes==null?0:r.remind_minutes),status:"Scheduled",
+      emailMe:false,emailOthers:false,people:[],extra:"",src:"ai-reminder"};
+    D.events.push(ev);ids.push(ev.id);
+    ok.push(what+" — "+fmtD(ev.date)+", "+fmtT(ev.time)+" (call "+(ev.remind==="0"?"at the time":ev.remind==="1440"?"1 day before":ev.remind==="60"?"1 hour before":ev.remind+" minutes before")+")");
+  });
+  var warn="",cc=callCfg();
+  if(ids.length){
+    C.save();try{C.refresh();}catch(e){}
+    if(cc.on==="off")warn="Automatic reminder calls are switched OFF in Settings → Reminder Calls, so no call will be made until he turns them on.";
+    else if(!String(cc.phone||"").trim())warn="His phone number for calls is empty in Settings → Reminder Calls, so no call can be made until he adds it.";
+    A.note({kind:"done",text:"**⏰ Reminder set on your Calendar (with a reminder call):**\n"+ok.map(function(x){return "- "+x;}).join("\n")+(warn?"\n\n⚠️ "+warn:"\n\nIt shows in My Cloud Hub → Reminder Calls automatically."),undo:{kind:"events",ids:ids}});
+  }
+  if(!ids.length&&bad.length)return {error:bad.join(" ")};
+  return JSON.stringify({set:ok,problems:bad,warning:warn||undefined});
+};
+})();
+</script>
+<script>/* (added Dec 7, 2026, owner approved) 💬 TEXTS → 📅 CALENDAR, automatically (owner's choice: no Approve step for texts; emails keep theirs).
+   - Every new text (SMS) with a date goes straight onto the Calendar, with the sender, Arrive Time and start time,
+     the place, and the WHOLE text message in the notes. Its reminder call then follows from the Calendar as usual.
+   - A text with a date but no time becomes an all-day item. A text with no date is left alone.
+   - Picture texts (MMS): a picture is read with the AI (his API key) ONLY when he presses "Read picture" for it.
+   - Every item added shows in a "📅 Added from texts" box with Undo, Open and Hide.
+   - Settings → "📅 Texts → Calendar": On / Off. Its own section; the Texts screen and the email approval box are unchanged.
+   - Works while Plan and Organizer is open (checks every 30 seconds), the same as the Texts screen. */
+(function(){
+"use strict";
+var C=window.poCore;if(!C)return;
+var CFG="po_sms_autocal_cfg_v1",DONE="po_sms_autocal_v1",LOG="po_sms_autocal_log_v1",PEND="po_gmail_pending_v1",BUSY=false;
+function $(id){return document.getElementById(id);}
+function E(x){return String(x==null?"":x).replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];});}
+function rd(k){try{return JSON.parse(localStorage.getItem(k))||{};}catch(e){return {};}}
+function jget(k,d){try{var v=JSON.parse(localStorage.getItem(k)||"null");return v==null?d:v;}catch(e){return d;}}
+function jset(k,v){try{localStorage.setItem(k,JSON.stringify(v));}catch(e){}}
+function toast(t,k,ms){try{C.toast(t,k,ms);}catch(e){}}
+function on(){return (jget(CFG,{}).on||"on")!=="off";}
+function uid(){return Date.now().toString(36)+Math.random().toString(36).slice(2,7);}
+function iso(d){return d.getFullYear()+"-"+("0"+(d.getMonth()+1)).slice(-2)+"-"+("0"+d.getDate()).slice(-2);}
+function today(){return iso(new Date());}
+function fmtT(t){if(!t)return "";var p=t.split(":"),h=+p[0];return ((h%12)||12)+":"+p[1]+" "+(h<12?"AM":"PM");}
+function fmtD(s){var p=String(s||"").split("-");if(p.length<3)return s||"";return new Date(+p[0],+p[1]-1,+p[2]).toLocaleDateString([], {weekday:"short",month:"short",day:"numeric",year:"numeric"});}
+function creds(){   /* the same server sign-in the Texts screen uses on this device */
+  var sec=rd("myCloudHub.secrets"),own=rd("myCloudSync.v1"),hub=rd("myCloudHub.v1").settings||{};
+  var url=own.url||location.origin,pw=own.pw||sec.serverPassword||hub.serverPassword;
+  if(!own.url&&hub.serverUrl&&!/\/apps\//.test(location.pathname))url=hub.serverUrl;
+  return pw&&/^https?:/.test(url)?{url:url.replace(/\/+$/,""),pw:pw}:null;
+}
+function api(path,raw){
+  var c=creds();if(!c)return Promise.reject(new Error("not signed in"));
+  return fetch(c.url+"/api/texts/"+path,{headers:{"Authorization":"Bearer "+c.pw},cache:"no-store"})
+    .then(function(r){if(!r.ok)throw new Error("Server error "+r.status);return raw?r:r.json();});
+}
+function digits(s){var d=String(s||"").replace(/\D/g,"");return d.length>10?d.slice(-10):d;}
+function fmtNum(s){var d=String(s||"").replace(/\D/g,"");if(d.length===11&&d[0]==="1")d=d.slice(1);return d.length===10?"("+d.slice(0,3)+") "+d.slice(3,6)+"-"+d.slice(6):String(s||"Unknown");}
+function nameOf(num){
+  var k=digits(num),c=k&&(C.data().contacts||[]).filter(function(c){return [c.phone].concat((c.morePhones||[]).map(function(x){return x&&x.value;})).some(function(p){return p&&digits(p)===k;});})[0];
+  return c?c.name:fmtNum(num);
+}
+
+/* ---------- finding the date in a text ---------- */
+var MON={jan:0,feb:1,mar:2,apr:3,may:4,jun:5,jul:6,aug:7,sep:8,sept:8,oct:9,nov:10,dec:11};
+var WD=["sun","mon","tue","wed","thu","fri","sat"];
+function future(y,m,d,base){var x=new Date(y,m,d);if(x.getMonth()!==m)return null;return x;}
+function dateOnly(text,base){   /* first date in the text that is today or later */
+  var t=" "+String(text||"").toLowerCase()+" ",found=[],b0=new Date(base.getFullYear(),base.getMonth(),base.getDate());
+  function push(d,i){if(d&&d>=b0)found.push({d:d,i:i});}
+  var m,re;
+  re=/\b(jan|feb|mar|apr|may|jun|jul|aug|sept?|oct|nov|dec)[a-z]*\.?\s+(\d{1,2})(?:st|nd|rd|th)?(?:,?\s+(\d{4}))?/g;
+  while((m=re.exec(t))){var mo=MON[m[1]],dd=+m[2],yy=m[3]?+m[3]:base.getFullYear(),x=future(yy,mo,dd);if(x&&!m[3]&&x<b0)x=future(yy+1,mo,dd);push(x,m.index);}
+  re=/\b(\d{1,2})(?:st|nd|rd|th)?\s+(?:of\s+)?(jan|feb|mar|apr|may|jun|jul|aug|sept?|oct|nov|dec)[a-z]*\.?(?:,?\s+(\d{4}))?/g;
+  while((m=re.exec(t))){var mo2=MON[m[2]],d2=+m[1],y2=m[3]?+m[3]:base.getFullYear(),x2=future(y2,mo2,d2);if(x2&&!m[3]&&x2<b0)x2=future(y2+1,mo2,d2);push(x2,m.index);}
+  re=/\b(\d{1,2})(?:\/(\d{1,2})(?:\/(\d{2,4}))?|-(\d{1,2})-(\d{2,4}))\b/g;
+  while((m=re.exec(t))){if(m[4]){m[2]=m[4];m[3]=m[5];}var mm=+m[1]-1,d3=+m[2],y3=m[3]?(+m[3]<100?2000+(+m[3]):+m[3]):base.getFullYear();if(mm<0||mm>11||d3<1||d3>31)continue;var x3=future(y3,mm,d3);if(x3&&!m[3]&&x3<b0)x3=future(y3+1,mm,d3);push(x3,m.index);}
+  /* "today" alone is not used: it is too common in ordinary texts ("thanks for today"); with a time, the email date finder above catches it */
+  if((m=/\btomorrow\b/.exec(t)))push(new Date(b0.getFullYear(),b0.getMonth(),b0.getDate()+1),m.index);
+  re=/\b(next\s+|this\s+|on\s+)?(sun|mon|tue|tues|wed|thu|thur|thurs|fri|sat)(?:day|nesday|rsday|urday|sday)?\b/g;
+  while((m=re.exec(t))){var w=WD.indexOf(m[2].slice(0,3)),diff=(w-b0.getDay()+7)%7;if(diff===0&&!/this|on/.test(m[1]||""))diff=7;push(new Date(b0.getFullYear(),b0.getMonth(),b0.getDate()+diff),m.index);}
+  found.sort(function(a,b){return a.i-b.i;});
+  return found.length?iso(found[0].d):"";
+}
+function typeOf(text){
+  var types=C.data().settings.eventTypes||["Appointment"],t=String(text||"").toLowerCase(),want="Event";
+  if(/appoint|doctor|dr\.|clinic|dentist|check[- ]?in|hospital|visit|exam|therapy|pharmacy/.test(t))want="Appointment";
+  else if(/meeting|meet\b|zoom|interview/.test(t))want="Meeting";
+  else if(/church|service|worship/.test(t))want="Church";
+  else if(/\bpay|bill|due\b|rent/.test(t))want="Bill due";
+  else if(/flight|travel|trip|airport/.test(t))want="Travel";
+  return types.indexOf(want)>=0?want:(types.indexOf("Other")>=0?"Other":types[0]);
+}
+function snippet(s){s=String(s||"").replace(/\s+/g," ").trim();return s.length>60?s.slice(0,57).replace(/\s+\S*$/,"")+"…":s;}
+function findIn(t){   /* uses the email date finder first (date + time + check-in + place), then dates alone */
+  var name=nameOf(t.from),body=String(t.body||""),items=[];
+  if(!body.trim())return [];
+  if(window.poGmail&&window.poGmail.find){
+    var rec=function(b){return {id:"sms_"+t.id,gmailId:"sms-"+t.id,subject:"Text from "+name,body:b,date:new Date(t.at).toISOString(),from:t.from,fromName:name};};
+    try{items=window.poGmail.find(rec(body),[]);if(!items.length)items=window.poGmail.find(rec("appointment "+body),[]);}catch(e){items=[];}
+  }
+  if(!items.length){var d=dateOnly(body,new Date());if(d)items=[{date:d,time:"",arrive:"",location:""}];}
+  return items.map(function(x){return {date:x.date,time:x.time||"",arrive:x.time?(x.arrive||""):"",location:x.location||"",type:typeOf(body)};});
+}
+
+/* ---------- putting it on the Calendar ---------- */
+function addEvent(t,x,how){
+  var D=C.data(),name=nameOf(t.from),src="gmail:sms-"+t.id+":"+x.date+":"+(x.time||"");
+  if(D.events.some(function(e){return e.src===src;}))return null;
+  var ev={id:uid(),created:Date.now(),title:(x.title||name+" — "+snippet(t.body||"picture text")),type:x.type,date:x.date,arrive:x.time?(x.arrive||""):"",time:x.time||"",endTime:x.endTime||"",allDay:!x.time,
+    location:x.location||"",repeat:"none",until:"",
+    notes:"From a text message"+(how?" ("+how+")":"")+" — "+(name===fmtNum(t.from)?name:name+" "+fmtNum(t.from))+", received "+new Date(t.at).toLocaleString()+":\n"+(t.body||"(picture only)")+(x.notes?"\n\n"+x.notes:""),
+    remind:String(C.data().settings.defRemind==null?"60":C.data().settings.defRemind),status:"Scheduled",emailMe:false,emailOthers:false,people:[],extra:"",src:src};
+  D.events.push(ev);
+  var L=jget(LOG,[]);L.push({kind:"ev",eid:ev.id,tid:t.id,from:name,title:ev.title,date:ev.date,time:ev.time,at:Date.now()});jset(LOG,L.slice(-60));
+  return ev;
+}
+function clearPending(ids){   /* the same text must not also wait in the email approval box */
+  var P=jget(PEND,[]),keep=P.filter(function(p){return !(p&&p.gmailId&&ids.indexOf(String(p.gmailId).replace(/^sms-/,""))>=0&&/^sms-/.test(p.gmailId));});
+  if(keep.length!==P.length){jset(PEND,keep);try{window.dispatchEvent(new StorageEvent("storage",{key:PEND}));}catch(e){}}
+}
+function check(){
+  if(BUSY||!on()||!creds())return;BUSY=true;
+  api("list?limit=500").then(function(r){
+    var texts=r.texts||[],st=jget(DONE,null),first=!st;st=st||{done:{}};
+    var added=[],handled=[],L=jget(LOG,[]);
+    texts.forEach(function(t){
+      if(st.done[t.id])return;st.done[t.id]=1;
+      if(first&&t.read)return;   /* first run: only texts not read yet; older ones were already handled by hand */
+      var items=findIn(t);
+      items.forEach(function(x){var ev=addEvent(t,x,"");if(ev)added.push(ev);});
+      if(items.length)handled.push(t.id);
+      else if((t.media||[]).some(function(m){return !m.err&&/^image\//.test(m.type||"");})){
+        L=jget(LOG,[]);L.push({kind:"pic",tid:t.id,from:nameOf(t.from),body:t.body||"",at:Date.now()});jset(LOG,L.slice(-60));
+      }
+    });
+    jset(DONE,st);
+    if(handled.length)clearPending(handled);
+    if(added.length){C.save();try{C.refresh();}catch(e){}
+      toast("📅 Added to your Calendar from "+(added.length>1?added.length+" texts":"a text")+": "+added.map(function(e){return e.title+" — "+fmtD(e.date)+(e.time?", "+fmtT(e.time):"");}).join("; "),"good",9000);}
+    paint();
+  }).catch(function(){}).then(function(){BUSY=false;});
+}
+
+/* ---------- picture texts: read only when he presses the button ---------- */
+function readPic(tid,btn){
+  btn.disabled=true;btn.textContent="Reading…";
+  api("list?limit=500").then(function(r){
+    var t=(r.texts||[]).filter(function(x){return x.id===tid;})[0];if(!t)throw new Error("That text is no longer on the server.");
+    var pics=(t.media||[]).filter(function(m){return !m.err&&/^image\//.test(m.type||"");});
+    if(!C.extractEvents)throw new Error("The picture reader is not available.");
+    return pics.reduce(function(p,m){return p.then(function(all){
+      return api("media?id="+encodeURIComponent(t.id)+"&i="+encodeURIComponent(m.i),true).then(function(res){return res.blob();}).then(function(b){
+        var f=new File([b],"text-"+t.id+"-"+m.i+"."+((/\/(\w+)/.exec(b.type||"")||[,"jpg"])[1]),{type:b.type||"image/jpeg"});
+        return C.extractEvents(f);}).then(function(arr){return all.concat(arr||[]);});});},Promise.resolve([])).then(function(arr){return {t:t,arr:arr};});
+  }).then(function(o){
+    var t0=today(),types=C.data().settings.eventTypes||[],added=[];
+    o.arr.forEach(function(x){
+      if(!x||!/^\d{4}-\d{2}-\d{2}$/.test(x.date||"")||x.date<t0)return;
+      var tm=/^\d{2}:\d{2}$/.test(x.time||"")?x.time:"";
+      var ev=addEvent(o.t,{title:x.title?String(x.title):"",date:x.date,time:tm,endTime:/^\d{2}:\d{2}$/.test(x.endTime||"")?x.endTime:"",location:x.location||"",
+        type:types.indexOf(x.type)>=0?x.type:typeOf((x.title||"")+" "+(o.t.body||"")),notes:x.notes?"From the picture: "+x.notes:""},"picture read by the AI");
+      if(ev)added.push(ev);
+    });
+    jset(LOG,jget(LOG,[]).filter(function(e){return !(e.kind==="pic"&&e.tid===tid);}));
+    if(added.length){C.save();try{C.refresh();}catch(e){}toast("📅 Added from the picture: "+added.map(function(e){return e.title+" — "+fmtD(e.date)+(e.time?", "+fmtT(e.time):"");}).join("; "),"good",9000);}
+    else toast("No upcoming date was found in that picture.","bad",7000);
+    paint();
+  }).catch(function(e){toast(e.message,"bad",8000);btn.disabled=false;btn.textContent="Read picture";});
+}
+
+/* ---------- the "Added from texts" box ---------- */
+var st=document.createElement("style");
+st.textContent="#tcBox{position:fixed;left:12px;bottom:12px;z-index:900;width:min(380px,calc(100vw - 24px));background:#fff;border:1px solid #d9e0ea;border-top:5px solid #0F7C80;border-radius:12px;box-shadow:0 8px 28px rgba(19,41,75,.22);font-size:13.5px;display:none}"+
+  "#tcBox.on{display:block}#tcBox h4{margin:0;padding:10px 12px;display:flex;align-items:center;gap:8px;color:#14324F;font-size:15px}#tcBox h4 span{flex:1}"+
+  "#tcBox .tcL{max-height:46vh;overflow:auto;padding:0 12px 10px}#tcBox .tcI{border-top:1px solid #eef1f5;padding:8px 0}#tcBox .tcI b{color:#14324F}#tcBox .tcI .n{color:#5A6B7C;font-size:12.5px;margin:2px 0 6px;overflow-wrap:anywhere}"+
+  "#tcBox button{border:1px solid #1B3F8B;background:#fff;color:#1B3F8B;border-radius:7px;padding:5px 10px;font:inherit;font-size:12.5px;font-weight:700;cursor:pointer;margin-right:6px}#tcBox button.p{background:#1B3F8B;color:#fff}#tcBox button.r{border-color:#B3261E;color:#B3261E}";
+document.head.appendChild(st);
+var box=document.createElement("div");box.id="tcBox";document.body.appendChild(box);
+function paint(){
+  var L=jget(LOG,[]),day=Date.now()-36*3600*1000,D=C.data();
+  var show=L.filter(function(e){return !e.hidden&&e.at>day&&(e.kind==="pic"||D.events.some(function(x){return x.id===e.eid;}));});
+  if(!show.length){box.classList.remove("on");box.innerHTML="";return;}
+  box.innerHTML='<h4><span>&#128197; Added from texts ('+show.length+')</span><button data-tc="hideall">Hide</button></h4><div class="tcL">'+
+    show.slice().reverse().map(function(e){
+      if(e.kind==="pic")return '<div class="tcI"><b>&#128247; Picture text from '+E(e.from)+'</b><div class="n">'+E(e.body?snippet(e.body):"Picture only")+' &mdash; read it with the AI (uses your API key) to find dates?</div>'+
+        '<button class="p" data-tc="pic" data-t="'+E(e.tid)+'">Read picture</button><button data-tc="nopic" data-t="'+E(e.tid)+'">No</button></div>';
+      return '<div class="tcI"><b>'+E(e.title)+'</b><div class="n">'+E(fmtD(e.date))+(e.time?", "+E(fmtT(e.time)):" (all day)")+' &middot; from '+E(e.from)+'</div>'+
+        '<button data-tc="open" data-e="'+E(e.eid)+'">Open</button><button class="r" data-tc="undo" data-e="'+E(e.eid)+'">Undo</button><button data-tc="hide" data-e="'+E(e.eid)+'">Hide</button></div>';
+    }).join("")+'</div>';
+  box.classList.add("on");
+}
+box.addEventListener("click",function(ev){
+  var b=ev.target.closest("[data-tc]");if(!b)return;var a=b.getAttribute("data-tc"),id=b.getAttribute("data-e"),tid=b.getAttribute("data-t"),L=jget(LOG,[]);
+  if(a==="hideall"){L.forEach(function(e){e.hidden=true;});jset(LOG,L);paint();return;}
+  if(a==="hide"){L.forEach(function(e){if(e.eid===id)e.hidden=true;});jset(LOG,L);paint();return;}
+  if(a==="open"){try{C.editEvent(id);}catch(e){}return;}
+  if(a==="undo"){if(!confirm("Take this off your Calendar?"))return;C.removeItem("event",id);jset(LOG,L.filter(function(e){return e.eid!==id;}));paint();return;}
+  if(a==="nopic"){jset(LOG,L.filter(function(e){return !(e.kind==="pic"&&e.tid===tid);}));paint();return;}
+  if(a==="pic"){if(!confirm("Read this picture with the AI using your Anthropic API key, and put any dates it finds on your Calendar?"))return;readPic(tid,b);}
+});
+
+/* ---------- Settings card ---------- */
+function card(){
+  var v=$("v-settings");if(!v||$("tcSet"))return;
+  var host=v.querySelector(".twocol > div")||v,c=document.createElement("div");c.className="card";c.id="tcSet";
+  c.innerHTML='<h3>&#128197; Texts &rarr; Calendar</h3><div class="field"><label class="l">Put dates from texts on my Calendar automatically</label><select id="tcOn"><option value="on">On</option><option value="off">Off</option></select></div>'+
+    '<div class="note">A text you receive that mentions a date goes straight onto the Calendar, with the whole text in the notes and your usual reminder call. A date with no time is all day. Picture texts are read only when you press &ldquo;Read picture&rdquo;. Undo anything from the &ldquo;Added from texts&rdquo; box. Works while Plan and Organizer is open.</div>';
+  var sms=$("smsSet");if(sms&&sms.parentNode)sms.parentNode.insertBefore(c,sms.nextSibling);else host.appendChild(c);
+  c.querySelector("#tcOn").value=on()?"on":"off";
+  c.querySelector("#tcOn").onchange=function(){jset(CFG,{on:this.value});toast("Saved.","good");if(this.value==="on")check();};
+}
+window.addEventListener("storage",function(e){if(e.key===PEND)setTimeout(check,300);if(e.key===LOG)paint();});
+setTimeout(function(){card();paint();check();},2500);setInterval(function(){card();check();},30000);setInterval(paint,60000);
+window.poTextsCal={check:check,find:findIn};
 })();
 </script>
 </body>
