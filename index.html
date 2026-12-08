@@ -6031,7 +6031,7 @@ function rd(k){try{return JSON.parse(localStorage.getItem(k))||{};}catch(e){retu
 function jget(k,d){try{var v=JSON.parse(localStorage.getItem(k)||"null");return v==null?d:v;}catch(e){return d;}}
 function jset(k,v){try{localStorage.setItem(k,JSON.stringify(v));}catch(e){}}
 function toast(t,k,ms){try{C.toast(t,k,ms);}catch(e){}}
-function on(){return (jget(CFG,{}).on||"on")!=="off";}
+function on(){return true;}   /* always on (owner, Dec 7, 2026: no switches) */
 function uid(){return Date.now().toString(36)+Math.random().toString(36).slice(2,7);}
 function iso(d){return d.getFullYear()+"-"+("0"+(d.getMonth()+1)).slice(-2)+"-"+("0"+d.getDate()).slice(-2);}
 function today(){return iso(new Date());}
@@ -6205,7 +6205,7 @@ function card(){
   c.querySelector("#tcOn").onchange=function(){jset(CFG,{on:this.value});toast("Saved.","good");if(this.value==="on")check();};
 }
 window.addEventListener("storage",function(e){if(e.key===PEND)setTimeout(check,300);if(e.key===LOG)paint();});
-setTimeout(function(){card();paint();check();},2500);setInterval(function(){card();check();},30000);setInterval(paint,60000);
+setTimeout(function(){paint();check();},2500);setInterval(check,30000);   /* no Settings switch: always on */setInterval(paint,60000);
 window.poTextsCal={check:check,find:findIn};
 })();
 </script>
@@ -6219,7 +6219,7 @@ window.poTextsCal={check:check,find:findIn};
 var C=window.poCore;if(!C||!C.agent)return;
 var A=C.agent,R=A.run,CFG="po_ai_ask_v1",live={},S_STR={type:"string"};
 var ORIG={};["add_events","add_tasks","add_contacts","update_event","update_task","update_contact","set_reminder"].forEach(function(k){if(R[k])ORIG[k]=R[k];});
-function on(){try{return (JSON.parse(localStorage.getItem(CFG)||"{}").on||"on")!=="off";}catch(e){return true;}}
+function on(){return true;}   /* always on (owner, Dec 7, 2026: no switches) */
 function E(x){return String(x==null?"":x).replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];});}
 function fmtT(t){if(!/^\d{2}:\d{2}$/.test(t||""))return "";var p=t.split(":"),h=+p[0];return ((h%12)||12)+":"+p[1]+" "+(h<12?"AM":"PM");}
 function fmtD(s){var p=String(s||"").split("-");if(p.length<3)return "";var d=new Date(+p[0],+p[1]-1,+p[2]);return isNaN(d)?"":d.toLocaleDateString([], {weekday:"short",month:"short",day:"numeric",year:"numeric"});}
@@ -6340,7 +6340,39 @@ function card(){
   host.insertBefore(c,host.firstChild);c.querySelector("#askOn").value=on()?"on":"off";
   c.querySelector("#askOn").onchange=function(){try{localStorage.setItem(CFG,JSON.stringify({on:this.value}));C.toast("Saved.","good");}catch(e){}};
 }
-setTimeout(card,2500);setInterval(card,30000);
+/* no Settings switch: always on */
+})();
+</script>
+<script>/* (added Dec 7, 2026, owner's rule) ALWAYS ON — no On/Off switches to remember.
+   Locked ON, and their On/Off switch taken out of Settings:
+   - Automatic reminder calls (po_calls_v1); his phone number and time zone stay in Settings.
+   - Call the person named in the item (po_autocall_v1); "If that item says No reminder" stays as he set it.
+   - Receiving text messages: the Turn off button is gone; if receiving is found off, it is turned back on.
+   ("Assistant asks first" and "Texts → Calendar" have no switch at all.) The file-upload switch is unchanged (owner's choice). */
+(function(){"use strict";
+var C=window.poCore;if(!C)return;
+function rd(k){try{return JSON.parse(localStorage.getItem(k)||"null")||{};}catch(e){return {};}}
+function hideField(id){var el=document.getElementById(id);if(!el)return;if(el.value!=="on")el.value="on";var f=el.closest(".field");if(f&&f.style.display!=="none")f.style.display="none";}
+function keepOn(key){var o=rd(key);if(o.on!=="on"){o.on="on";try{localStorage.setItem(key,JSON.stringify(o));window.dispatchEvent(new StorageEvent("storage",{key:key}));}catch(e){}}}
+var st=document.createElement("style");st.textContent="#smsOff{display:none!important}";document.head.appendChild(st);
+function creds(){
+  var sec=rd("myCloudHub.secrets"),own=rd("myCloudSync.v1"),hub=rd("myCloudHub.v1").settings||{};
+  var url=own.url||location.origin,pw=own.pw||sec.serverPassword||hub.serverPassword;
+  if(!own.url&&hub.serverUrl&&!/\/apps\//.test(location.pathname))url=hub.serverUrl;
+  return pw&&/^https?:/.test(url)?{url:url.replace(/\/+$/,""),pw:pw}:null;
+}
+var smsTried=0;
+function textsOn(){   /* receiving texts: turn it back on if it is off (at most once an hour) */
+  var c=creds();if(!c||Date.now()-smsTried<3600000)return;smsTried=Date.now();
+  var h={"Authorization":"Bearer "+c.pw,"Content-Type":"application/json"};
+  fetch(c.url+"/api/texts/status",{headers:h,cache:"no-store"}).then(function(r){return r.ok?r.json():null;}).then(function(s){
+    if(!s||s.on)return;
+    return fetch(c.url+"/api/texts/on",{method:"POST",headers:h,body:"{}",cache:"no-store"}).then(function(r){
+      if(r.ok){C.toast("💬 Receiving texts was off — it is on again.","good",7000);try{window.poTexts&&window.poTexts.reload();}catch(e){}}});
+  }).catch(function(){});
+}
+function tick(){keepOn("po_calls_v1");keepOn("po_autocall_v1");hideField("pcOn");hideField("pacOn");}
+tick();setInterval(tick,3000);setTimeout(textsOn,4000);setInterval(textsOn,600000);
 })();
 </script>
 </body>
