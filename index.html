@@ -1581,6 +1581,8 @@ function noteHtml(m){
     h='<b>&#128465; Delete '+m.items.length+' item(s)?</b><div class="note">'+m.items.map(function(x){return esc(x);}).join("<br>")+'</div>';
     if(m.state==="pending")h+=live?'<div class="mact"><button class="danger sm" data-nsend="'+m.id+'">Delete</button><button class="ghost sm" data-ncancel="'+m.id+'">Cancel</button></div>':'<div class="note">Not deleted.</div>';
     else h+='<div class="note"><b>'+esc(m.result||m.state)+'</b></div>';
+  }else if(m.kind==="ask"&&window.poAskHtml){   /* (added Dec 7, 2026) "Assistant asks first" button cards */
+    h=window.poAskHtml(m);
   }else{
     h=md(m.text)+(m.undo&&!m.undone?'<div class="mact"><button class="ghost sm" data-nundo="'+m.id+'">Undo</button></div>':"")+(m.undone?'<div class="note">Undone.</div>':"");
   }
@@ -2141,7 +2143,7 @@ window.poCore={data:function(){return D;},save:save,sendEmail:sendEmail,toast:to
     return filesToBlocks([f]).then(function(blocks){return ai(blocks.concat([{type:"text",text:"Look only for appointments that have a printed check-in time, arrive time or arrive-by clock time. Reply with JSON only: an array of objects {\"date\":\"YYYY-MM-DD\",\"start\":\"HH:MM appointment start time, or empty if none is printed\",\"arrive\":\"HH:MM check-in or arrive time\"}. Use 24-hour time. Never calculate or guess a time. If there are none, reply []. If the year is missing use the next upcoming one from today ("+today()+")."}]),"You read times from files exactly. Never invent anything that is not in the files.",4000);})
       .then(function(out){var arr=parseJSON(out);return Array.isArray(arr)?arr:[];});},
   editContact:function(id){show("contacts");var b=document.querySelector('#ctList [data-cedit="'+id+'"]');if(b)b.click();}}; /* (added) used by the Rides section */
-window.poCore.agent={tools:TOOLS,run:TOOL,note:addNote}; /* (added Dec 7, 2026, owner approved) lets the separate "Set a reminder" section add its own AI tool; nothing existing changes */
+window.poCore.agent={tools:TOOLS,run:TOOL,note:addNote,render:function(){if(cur==="assistant")renderChat();}}; /* (added Dec 7, 2026, owner approved) lets the separate "Set a reminder" section add its own AI tool; nothing existing changes */
 $("hlBtn").onclick=hClick;$("hlBtn").onmouseenter=function(){if(hLink())hArm(true);};$("hlBtn").onmouseleave=function(){hArm(false);};
 $("hlOpen").onclick=hOpen;$("calHealth").onclick=hOpen;
 $("hlUrl").onchange=function(){D.settings.healthUrl=this.value.trim();save();};
@@ -6205,6 +6207,140 @@ function card(){
 window.addEventListener("storage",function(e){if(e.key===PEND)setTimeout(check,300);if(e.key===LOG)paint();});
 setTimeout(function(){card();paint();check();},2500);setInterval(function(){card();check();},30000);setInterval(paint,60000);
 window.poTextsCal={check:check,find:findIn};
+})();
+</script>
+<script>/* (added Dec 7, 2026, owner's rule) AI ASSISTANT ASKS FIRST WITH BUTTONS.
+   The Assistant never adds or changes Calendar, Do List, reminder-call or Contacts items by itself.
+   It shows a card "What do you want me to do with this?" with buttons, and waits for the owner's tap:
+   📅 Add to Calendar + 📞 reminder call · 📅 Calendar, no call · 📝 Do List · 📞 Remind this person too · 👤 Save contact · ❌ Decline.
+   Emails and deletes already wait for Send / Delete and are unchanged.
+   Settings → "🤖 Assistant asks first": On (default) / Off. Off = the Assistant works as before. Its own section. */
+(function(){"use strict";
+var C=window.poCore;if(!C||!C.agent)return;
+var A=C.agent,R=A.run,CFG="po_ai_ask_v1",live={},S_STR={type:"string"};
+var ORIG={};["add_events","add_tasks","add_contacts","update_event","update_task","update_contact","set_reminder"].forEach(function(k){if(R[k])ORIG[k]=R[k];});
+function on(){try{return (JSON.parse(localStorage.getItem(CFG)||"{}").on||"on")!=="off";}catch(e){return true;}}
+function E(x){return String(x==null?"":x).replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];});}
+function fmtT(t){if(!/^\d{2}:\d{2}$/.test(t||""))return "";var p=t.split(":"),h=+p[0];return ((h%12)||12)+":"+p[1]+" "+(h<12?"AM":"PM");}
+function fmtD(s){var p=String(s||"").split("-");if(p.length<3)return "";var d=new Date(+p[0],+p[1]-1,+p[2]);return isNaN(d)?"":d.toLocaleDateString([], {weekday:"short",month:"short",day:"numeric",year:"numeric"});}
+function rerender(){try{A.render();}catch(e){}}
+function contactsWithPhone(names){
+  var all=C.data().contacts||[],out=[],miss=[];
+  (names||[]).forEach(function(n){var w=String(n||"").trim().toLowerCase();if(!w||w==="me")return;
+    var hit=all.filter(function(c){return String(c.name||"").toLowerCase()===w;})[0]||all.filter(function(c){return String(c.name||"").toLowerCase().indexOf(w)>=0;})[0];
+    if(hit&&String(hit.phone||"").trim())out.push(hit);else miss.push(n+(hit?" (no phone number saved)":" (not in Contacts)"));});
+  return {list:out,miss:miss};
+}
+/* ---------- the card ---------- */
+function ask(card){   /* card: {title, lines[], buttons[[value,label,style]]} → Promise of the value tapped */
+  var n=A.note({kind:"ask",ask:card,state:"pending"});
+  return new Promise(function(res){live[n.id]=function(v,label){n.state="done";n.result=label;C.save();res(v);};rerender();});
+}
+window.poAskHtml=function(m){
+  var c=m.ask||{},h='<b>&#129302; '+E(c.title||"What do you want me to do with this?")+'</b><div class="note" style="margin:4px 0">'+(c.lines||[]).map(E).join("<br>")+'</div>';
+  if(m.state==="pending"&&live[m.id])h+='<div class="mact" style="flex-wrap:wrap">'+(c.buttons||[]).map(function(b){return '<button class="'+(b[2]||"ghost")+' sm" data-ask="'+E(m.id)+'" data-v="'+E(b[0])+'">'+E(b[1])+'</button>';}).join("")+'</div>';
+  else if(m.state==="pending")h+='<div class="note">Nothing was done (the chat was closed before you chose).</div>';
+  else h+='<div class="note" style="margin-top:4px"><b>You chose: '+E(m.result||"")+'</b></div>';
+  return h;
+};
+document.addEventListener("click",function(e){
+  var b=e.target.closest&&e.target.closest("[data-ask]");if(!b)return;
+  e.stopPropagation();e.preventDefault();   /* the chat list's own click handler must not also act on these buttons */
+  var id=b.getAttribute("data-ask"),f=live[id];if(!f)return;delete live[id];f(b.getAttribute("data-v"),b.textContent);rerender();
+},true);
+/* ---------- what each choice does ---------- */
+function evLine(e){return "• "+(e.title||e.text||e.what||"(no title)")+(e.date||e.due?" — "+fmtD(e.date||e.due):"")+(e.time?", "+fmtT(e.time):"")+(e.location?" · "+e.location:"");}
+function callers(ids,people){   /* "Also call these people" on the new Calendar items */
+  if(!people.length)return;var D=C.data();
+  D.events.forEach(function(ev){if(ids.indexOf(ev.id)>=0){ev.callPeople=(ev.callPeople||[]).concat(people.map(function(c){return c.id;})).filter(function(v,i,a){return a.indexOf(v)===i;});}});
+  C.save();
+}
+function toCalendar(items,withCall,people){
+  var res=JSON.parse(ORIG.add_events({events:items.map(function(x){return {title:x.title||x.text||x.what,date:x.date||x.due,time:x.time||"",end_time:x.end_time||"",type:x.type||"",location:x.location||"",notes:x.notes||"",repeat:x.repeat||"none",until:x.until||"",
+    remind_minutes:withCall?(x.remind_minutes!=null&&x.remind_minutes>=0?x.remind_minutes:(x._reminder?0:undefined)):-1,remind_email_me:!!x.remind_email_me,remind_email_to:x.remind_email_to||[]};})}));
+  callers(res.ids||[],people||[]);
+  return res;
+}
+function toTodo(items){return JSON.parse(ORIG.add_tasks({tasks:items.map(function(x){return {text:x.title||x.text||x.what,due:x.date||x.due||"",time:x.time||"",notes:[x.location,x.notes].filter(Boolean).join(" — "),priority:x.priority,category:x.category};})}));}
+function decide(kind,items,people,miss){
+  var hasDate=items.every(function(x){return /^\d{4}-\d{2}-\d{2}$/.test(x.date||x.due||"");}),hasTime=items.every(function(x){return /^\d{2}:\d{2}$/.test(x.time||"");});
+  var lines=items.map(evLine);
+  if(people.length)lines.push("📞 Reminder call also to: "+people.map(function(c){return c.name;}).join(", "));
+  if(miss&&miss.length)lines.push("⚠️ Cannot call: "+miss.join(", "));
+  var B=[];
+  if(hasDate){B.push(["calcall","📅 Add to Calendar + 📞 reminder call","primary"]);B.push(["cal","📅 Calendar only, no call"]);}
+  B.push(["todo","📝 Add to Do List"]);
+  B.push(["no","❌ Decline","danger"]);
+  if(kind==="todo"){B=B.filter(function(b){return b[0]!=="todo";});B.unshift(["todo","📝 Add to Do List","primary"]);if(hasDate&&B[1])B[1][2]="ghost";}
+  return ask({title:"What do you want me to do with this?",lines:lines.concat(hasDate&&!hasTime?["(No time given — Calendar items will be all day; reminder calls for all-day items are made from 9:00 AM.)"]:[]),buttons:B}).then(function(v){
+    if(v==="no")return "The owner DECLINED. Nothing was added. Do not add it another way.";
+    if(v==="todo"){var t=toTodo(items);return "The owner chose: Add to Do List. Done: "+JSON.stringify(t);}
+    var r=toCalendar(items,v==="calcall",v==="calcall"?people:[]);
+    return "The owner chose: "+(v==="calcall"?"Calendar with reminder call":"Calendar, no call")+". Done: "+JSON.stringify(r);
+  });
+}
+/* ---------- the Assistant's add / change tools wait for a tap ---------- */
+R.add_events=function(a){if(!on())return ORIG.add_events(a);return decide("event",a.events||[],[],[]);};
+R.add_tasks=function(a){if(!on())return ORIG.add_tasks(a);return decide("todo",a.tasks||[],[],[]);};
+if(ORIG.set_reminder)R.set_reminder=function(a){
+  if(!on())return ORIG.set_reminder(a);
+  var rs=a.reminders||[],bad=rs.filter(function(r){return !/^\d{2}:\d{2}$/.test(r.time||"");});
+  if(bad.length)return {error:"No time was given for: "+bad.map(function(r){return r.what;}).join(", ")+". Ask the owner what time, then call set_reminder again."};
+  var cp=contactsWithPhone([].concat.apply([],rs.map(function(r){return r.call_people||[];})));
+  return decide("event",rs.map(function(r){return Object.assign({},r,{title:r.what,type:r.type||"Other",_reminder:true});}),cp.list,cp.miss);
+};
+R.add_contacts=function(a){
+  if(!on())return ORIG.add_contacts(a);
+  var cs=a.contacts||[];
+  return ask({title:"Save "+(cs.length===1?"this contact":"these "+cs.length+" contacts")+"?",lines:cs.map(function(c){return "• "+[(c.title?c.title+" ":"")+(c.name||""),c.phone,c.email,c.address].filter(Boolean).join(" · ");}),
+    buttons:[["yes","👤 Save to Contacts","primary"],["no","❌ Decline","danger"]]}).then(function(v){
+      return v==="yes"?Promise.resolve(ORIG.add_contacts(a)).then(function(r){return "The owner chose: Save. "+r;}):"The owner DECLINED. Nothing was saved.";});
+};
+function changeAsk(k,a,what){
+  if(!on())return ORIG[k](a);
+  var f=Object.keys(a).filter(function(x){return x!=="id"&&a[x]!=null&&a[x]!=="";}).map(function(x){return x.replace(/_/g," ")+": "+a[x];});
+  return ask({title:"Change this "+what+"?",lines:[what==="event"?describe("events",a.id):what==="task"?describe("tasks",a.id):describe("contacts",a.id)].concat(f.map(function(x){return "→ "+x;})),
+    buttons:[["yes","✅ Approve change","primary"],["no","❌ Decline","danger"]]}).then(function(v){
+      return v==="yes"?Promise.resolve(ORIG[k](a)).then(function(r){return typeof r==="string"?"The owner approved. "+r:r;}):"The owner DECLINED. Nothing was changed.";});
+}
+function describe(list,id){var x=(C.data()[list]||[]).filter(function(y){return y.id===id;})[0];return x?"• "+(x.title||x.text||x.name)+(x.date?" — "+fmtD(x.date)+(x.time?", "+fmtT(x.time):""):""):"• (id "+id+")";}
+if(ORIG.update_event)R.update_event=function(a){return changeAsk("update_event",a,"event");};
+if(ORIG.update_task)R.update_task=function(a){return changeAsk("update_task",a,"task");};
+if(ORIG.update_contact)R.update_contact=function(a){return changeAsk("update_contact",a,"contact");};
+/* set_reminder: who else gets the reminder call */
+A.tools.forEach(function(t){if(t.name==="set_reminder"){t.input_schema.properties.reminders.items.properties.call_people={type:"array",items:S_STR,description:"saved contact names who should ALSO get the reminder call (e.g. \"send a reminder to Roland\" → [\"Roland\"]). The owner is always called too."};}});
+/* when it is not clear what he wants: offer every choice */
+A.tools.push({name:"offer_choices",
+  description:"Use when the owner types a person, appointment, event, errand or anything to keep and it is not clear where it should go (Calendar, Do List, reminder call, Contacts). Shows him buttons and he picks; you do not need to ask in text. Fill in what you can from his words; leave the rest empty.",
+  input_schema:{type:"object",properties:{title:S_STR,date:{type:"string",description:"YYYY-MM-DD or empty"},time:{type:"string",description:"HH:MM 24h or empty"},location:S_STR,notes:S_STR,
+    person:{type:"string",description:"a person's name if one is mentioned"},person_phone:S_STR,person_email:S_STR},required:["title"]}});
+R.offer_choices=function(a){
+  var it={title:a.title,date:/^\d{4}-\d{2}-\d{2}$/.test(a.date||"")?a.date:"",time:/^\d{2}:\d{2}$/.test(a.time||"")?a.time:"",location:a.location||"",notes:a.notes||""};
+  var cp=a.person?contactsWithPhone([a.person]):{list:[],miss:[]},known=a.person&&(C.data().contacts||[]).some(function(c){var n=String(c.name||"").toLowerCase(),w=String(a.person).toLowerCase().trim();return w&&(n===w||n.indexOf(w)>=0);});
+  var B=[];
+  if(it.date){B.push(["calcall","📅 Add to Calendar + 📞 reminder call","primary"]);B.push(["cal","📅 Calendar only, no call"]);}
+  if(it.date&&it.time&&cp.list.length)B.push(["person","📞 Remind "+cp.list[0].name+" too (call)"]);
+  B.push(["todo","📝 Add to Do List"]);
+  if(a.person&&!known)B.push(["contact","👤 Save "+a.person+" as a contact"]);
+  B.push(["no","❌ Decline","danger"]);
+  var lines=[evLine(it)];if(a.person)lines.push("Person: "+a.person+(known?" (saved contact)":" (not in Contacts)"));if(!it.date)lines.push("(No date yet — tell me the date if you want it on the Calendar.)");
+  return ask({title:"What do you want me to do with this?",lines:lines,buttons:B}).then(function(v){
+    if(v==="no")return "The owner DECLINED. Nothing was added.";
+    if(v==="todo")return "The owner chose: Do List. Done: "+JSON.stringify(toTodo([it]));
+    if(v==="contact")return Promise.resolve(ORIG.add_contacts({contacts:[{name:a.person,phone:a.person_phone||"",email:a.person_email||""}]})).then(function(r){return "The owner chose: Save contact. "+r;});
+    var r=toCalendar([it],v!=="cal",v==="person"?cp.list:[]);
+    return "The owner chose: "+(v==="cal"?"Calendar, no call":v==="person"?"Calendar with reminder call to him and "+cp.list[0].name:"Calendar with reminder call")+". Done: "+JSON.stringify(r);
+  });
+};
+/* Settings card */
+function card(){
+  var v=document.getElementById("v-settings");if(!v||document.getElementById("askSet"))return;
+  var host=v.querySelector(".twocol > div")||v,c=document.createElement("div");c.className="card";c.id="askSet";
+  c.innerHTML='<h3>&#129302; Assistant asks first</h3><div class="field"><label class="l">Before the AI Assistant adds or changes anything</label><select id="askOn"><option value="on">Show me buttons and wait (Approve / Decline)</option><option value="off">Do it right away (old way)</option></select></div><div class="note">Calendar, Do List, reminder calls and Contacts wait for your tap. Emails and deletes always wait for Send / Delete.</div>';
+  host.insertBefore(c,host.firstChild);c.querySelector("#askOn").value=on()?"on":"off";
+  c.querySelector("#askOn").onchange=function(){try{localStorage.setItem(CFG,JSON.stringify({on:this.value}));C.toast("Saved.","good");}catch(e){}};
+}
+setTimeout(card,2500);setInterval(card,30000);
 })();
 </script>
 </body>
