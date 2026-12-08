@@ -6375,5 +6375,167 @@ function tick(){keepOn("po_calls_v1");keepOn("po_autocall_v1");hideField("pcOn")
 tick();setInterval(tick,3000);setTimeout(textsOn,4000);setInterval(textsOn,600000);
 })();
 </script>
+<script>/* (added Dec 7, 2026, owner approved) CALL EVERYONE NAMED IN THE ITEM.
+   A Calendar event or Do List item whose title names two or more saved contacts (for example
+   "Roland and Jenneca's appointment" or "Roland Shaw & Kim Lee - pickup") calls EACH of them on their cell number.
+   The owner is not called (same as one named person). No AI and no API key. Always on (no switch).
+   - Full names always count. A first name alone counts only when it starts with a capital letter and just one
+     saved contact has that first name; otherwise it asks for the full name.
+   - Cell only: the main number counts when its kind is Mobile (new "Main number is" choice in Contacts, Mobile by
+     default), otherwise the first "Mobile" number under Other phone numbers. No cell = skipped and shown.
+   - A name that is not a saved contact is shown with an "Add contact" button; no call until it is added.
+   - Saved on the item as namedCalls; My Cloud Hub's Reminder Calls (server 1.81.0) calls everyone on it.
+   - Leaves alone: items with one named person (the Dec 6 section handles those), upload-link items,
+     items with "Also call these people" ticked, finished Do List items and Completed/Cancelled events.
+   Its own section; nothing existing is changed. */
+(function(){"use strict";
+var C=window.poCore;if(!C)return;
+function $(id){return document.getElementById(id);}
+function E(x){return String(x==null?"":x).replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];});}
+var KINDS=["Mobile","Home","Work","Other"],IGN="po_namedcalls_ignore_v1";
+
+/* ---------- Contacts: "Main number is" (Mobile by default) ---------- */
+function kindBox(){
+  var ph=$("ctPhone");if(!ph||$("poMainKind"))return;
+  var w=document.createElement("div");w.style.cssText="display:flex;align-items:center;gap:6px;margin-top:6px;flex-wrap:wrap";
+  w.innerHTML='<label for="poMainKind" class="note" style="margin:0">Main number is</label><select id="poMainKind" style="width:auto">'+KINDS.map(function(k){return '<option>'+k+'</option>';}).join("")+'</select>';
+  ph.parentNode.insertBefore(w,ph.nextSibling);
+}
+kindBox();
+var PC=window.poContact;
+if(PC&&$("poMainKind")){
+  var oSet=PC.set,oApply=PC.apply;
+  PC.set=function(c){var r=oSet.apply(this,arguments);try{$("poMainKind").value=c&&KINDS.indexOf(c.phoneKind)>=0?c.phoneKind:"Mobile";}catch(e){}return r;};
+  PC.apply=function(c){var r=oApply.apply(this,arguments);if(r!==false)c.phoneKind=$("poMainKind").value||"Mobile";return r;};
+  var phBox=$("poPhones");   /* "Make main" swaps the number; swap its kind too */
+  if(phBox)phBox.addEventListener("click",function(e){var b=e.target.closest("button[data-main]");if(!b)return;var s=b.closest(".poRow").querySelector("select"),k=$("poMainKind"),v=s.value;
+    if(KINDS.indexOf(k.value)>=0){if(!Array.prototype.some.call(s.options,function(o){return o.value===k.value;})){var o=document.createElement("option");o.textContent=k.value;s.appendChild(o);}s.value=k.value;}
+    k.value=KINDS.indexOf(v)>=0?v:"Other";});
+}
+function cellOf(c){
+  if(String(c.phone||"").replace(/\D/g,"")&&(c.phoneKind||"Mobile")==="Mobile")return String(c.phone).trim();
+  var m=(c.morePhones||[]).filter(function(x){return x&&x.label==="Mobile"&&String(x.value||"").replace(/\D/g,"");})[0];
+  return m?String(m.value).trim():"";
+}
+
+/* ---------- who is named ---------- */
+function low(s){return String(s||"").toLowerCase();}
+function nameWords(n){return low(n).replace(/[^a-z0-9À-ɏ ]+/g," ").split(/\s+/).filter(function(w){return w.length>=2;});}
+function toks(text){   /* [{w: lower word, cap: starts with a capital, pos: possessive}] */
+  return String(text||"").replace(/[’]/g,"'").split(/[^A-Za-z0-9À-ɏ']+/).filter(Boolean).map(function(t){
+    var pos=/'s$/i.test(t),b=t.replace(/'s$/i,"").replace(/'/g,"");return {w:b.toLowerCase(),cap:/^[A-ZÀ-Þ]/.test(b),pos:pos};}).filter(function(t){return t.w;});
+}
+var STOP=("a an and or the of for with to at in on by from my our your his her their me mr mrs ms miss dr doctor appointment appt meeting visit call pickup pick up drop off ride clinic hospital office "+
+  "lunch dinner breakfast party birthday event reminder remind check checkup court hearing church school work home store bank pharmacy dentist eye class practice game trip flight bus "+
+  "monday tuesday wednesday thursday friday saturday sunday january february march april may june july august september october november december today tomorrow tonight morning afternoon evening "+
+  "am pm new old re fw fwd sha dshs ssi ss va dmv omv usps ups fedex amazon walmart costco seattle pago samoa").split(" ");
+function who(text,D){
+  var me=nameWords(D.settings.myName||"Aperaamo Tufue Levi");
+  var people=(D.contacts||[]).filter(function(c){var n=nameWords(c.name);return c.name&&n.length&&!(me.length&&me.every(function(w){return n.indexOf(w)>=0;}));});
+  var T=toks(text),W=T.map(function(t){return t.w;}),used={},found=[],ask=[];
+  function at(N){var out=[];for(var i=0;i+N.length<=W.length;i++){var ok=true;for(var j=0;j<N.length;j++)if(W[i+j]!==N[j]){ok=false;break;}if(ok)out.push(i);}return out;}
+  /* 1) full names, longest first */
+  people.map(function(c){return {c:c,n:nameWords(c.name)};}).filter(function(x){return x.n.length>=2;}).sort(function(a,b){return b.n.length-a.n.length;}).forEach(function(x){
+    at(x.n).forEach(function(i){var free=true;for(var j=0;j<x.n.length;j++)if(used[i+j])free=false;if(!free)return;for(j=0;j<x.n.length;j++)used[i+j]=1;
+      if(found.indexOf(x.c)<0)found.push(x.c);});
+  });
+  /* 2) a capitalised first name that only one contact has */
+  T.forEach(function(t,i){
+    if(used[i]||!t.cap||t.w.length<2||STOP.indexOf(t.w)>=0)return;
+    var hit=people.filter(function(c){return nameWords(c.name)[0]===t.w;});
+    if(hit.length===1){used[i]=1;if(found.indexOf(hit[0])<0)found.push(hit[0]);}
+    else if(hit.length>1){used[i]=1;if(!found.some(function(c){return hit.indexOf(c)>=0;}))ask.push({name:t.w.charAt(0).toUpperCase()+t.w.slice(1),why:"more than one contact has this first name — type the full name"});}
+  });
+  /* 3) names that are not saved contacts: a capitalised word next to a found name with and / & / , or a possessive ("Mele's") */
+  var joiners={and:1,"&":1};
+  T.forEach(function(t,i){
+    if(used[i]||!t.cap||t.w.length<2||STOP.indexOf(t.w)>=0||/^\d/.test(t.w))return;
+    var nearName=(used[i-1]&&true)||(used[i+1]&&true)||(i>=2&&used[i-2]&&joiners[W[i-1]])||(used[i+2]&&joiners[W[i+1]]);
+    if(t.pos||nearName||(i>=1&&joiners[W[i-1]]&&used[i-2])||(joiners[W[i+1]]&&used[i+2]))
+      if(!ask.some(function(a){return low(a.name)===t.w;}))ask.push({name:t.w.charAt(0).toUpperCase()+t.w.slice(1),why:"not in Contacts",unknown:true});
+  });
+  var list=[],nocell=[];
+  found.forEach(function(c){var p=cellOf(c);if(p)list.push({cid:c.id,name:c.name,phone:p});else nocell.push(c.name);});
+  return {list:list,nocell:nocell,ask:ask,count:found.length+ask.length};
+}
+
+/* ---------- mark the items ---------- */
+var flags={},told={};
+function ignored(){try{return JSON.parse(localStorage.getItem(IGN)||"[]")||[];}catch(e){return [];}}
+function auto(){var o={};try{o=JSON.parse(localStorage.getItem("po_autocall_v1")||"{}")||{};}catch(e){}return {noRem:o.noRem==="leave"?"leave":"usual"};}
+function same(a,b){return JSON.stringify(a||[])===JSON.stringify(b||[]);}
+function run(){
+  var D=C.data();if(!D||!D.settings)return;
+  var def=String(D.settings.defRemind==null?"60":D.settings.defRemind),o=auto(),ig=ignored(),changed=false,newOnes=[],F={};
+  function one(x,text,isTask){
+    var skip=(x.linkCall&&!x.autoCall)||(x.callPeople&&x.callPeople.length)||(isTask&&x.done)||(!isTask&&/^(Completed|Cancelled)$/.test(x.status||""));
+    var r=skip?null:who(text,D);
+    if(r){r.ask=r.ask.filter(function(a){return ig.indexOf(low(a.name))<0;});}
+    var many=r&&r.count>=2;
+    if(many&&(r.nocell.length||r.ask.length))F[x.id]={title:text,isTask:isTask,nocell:r.nocell,ask:r.ask};
+    if(many&&r.list.length>=1){   /* 2+ people named; everyone with a cell is called (people with no cell are skipped and shown) */
+      if(!same(x.namedCalls,r.list)){x.namedCalls=r.list;changed=true;if(!told[x.id]){told[x.id]=1;newOnes.push([text,r.list.map(function(p){return p.name;})]);}}
+      if(String(x.remind)==="-1"&&o.noRem==="usual"&&def!=="-1"){x.remind=def;x.namedRemindWas="-1";changed=true;}
+      else if(x.namedRemindWas&&o.noRem==="leave"){x.remind=x.namedRemindWas;delete x.namedRemindWas;changed=true;}
+    }else if(x.namedCalls){
+      if(x.namedRemindWas&&String(x.remind)===def)x.remind=x.namedRemindWas;
+      delete x.namedCalls;delete x.namedRemindWas;changed=true;
+    }
+  }
+  (D.events||[]).forEach(function(ev){if(String(ev.id).indexOf("po_")===0)return;one(ev,ev.title,false);});
+  (D.tasks||[]).forEach(function(t){if(t.due)one(t,t.text,true);});
+  if(changed){C.save();try{C.refresh();}catch(e){}}
+  if(newOnes.length&&newOnes.length<=3)newOnes.forEach(function(n){C.toast("📞 The reminder call for “"+n[0]+"” will go to "+n[1].join(", ")+".","good",7000);});
+  else if(newOnes.length)C.toast("📞 "+newOnes.length+" items now call everyone named in them.","good",7000);
+  flags=F;paint();
+}
+
+/* ---------- "Who can't be called" box (Calendar, Reminders & Appointments, Do List) ---------- */
+var st=document.createElement("style");
+st.textContent=".poNC{border:1px solid #F0C36D;border-left:5px solid #C98A00;background:#FFF9EC;border-radius:10px;padding:10px 12px;margin:0 0 12px;font-size:13.5px;display:none}"+
+  ".poNC.on{display:block}.poNC h4{margin:0 0 4px;color:#7A5200;font-size:15px;display:flex;gap:8px;align-items:center}.poNC h4 span{flex:1}.poNC .it{border-top:1px solid #F3E2B8;padding:7px 0}.poNC .it:first-of-type{border-top:0}"+
+  ".poNC .n{color:#5A4A2A;margin:2px 0 4px}.poNC button{border:1px solid #1B3F8B;background:#fff;color:#1B3F8B;border-radius:7px;padding:4px 9px;font:inherit;font-size:12.5px;font-weight:700;cursor:pointer;margin:2px 6px 2px 0}.poNC button.p{background:#1B3F8B;color:#fff}";
+document.head.appendChild(st);
+var hide={};
+function boxes(){return ["v-calendar","v-reminders","v-todo"].map(function(v){var V=$(v);if(!V)return null;var b=V.querySelector(":scope>.poNC");if(!b){b=document.createElement("div");b.className="poNC";b.setAttribute("role","status");V.insertBefore(b,V.firstChild);}return b;}).filter(Boolean);}
+function paint(){
+  var ids=Object.keys(flags).filter(function(id){return !hide[id];}),h="";
+  if(ids.length){
+    h='<h4><span>&#9888;&#65039; Some named people can&rsquo;t get the reminder call ('+ids.length+')</span><button data-nc="hideall">Hide</button></h4>'+ids.slice(0,8).map(function(id){var f=flags[id];
+      return '<div class="it"><b>'+E(f.title)+'</b>'+
+        f.nocell.map(function(n){return '<div class="n">&#128241; '+E(n)+' has no cell number saved (set &ldquo;Main number is&rdquo; to Mobile, or add a Mobile number).</div>';}).join("")+
+        f.ask.map(function(a){return '<div class="n">&#128100; '+(a.unknown?'No contact found for <b>'+E(a.name)+'</b>':'<b>'+E(a.name)+'</b>: more than one contact has this first name &mdash; type the full name')+'</div>'+
+          (a.unknown?'<button class="p" data-nc="add" data-n="'+E(a.name)+'">Add contact</button><button data-nc="ign" data-n="'+E(a.name)+'">Not a person</button>':"");}).join("")+
+        '<button data-nc="open" data-i="'+E(id)+'" data-t="'+(f.isTask?1:0)+'">Open item</button><button data-nc="hide" data-i="'+E(id)+'">Hide</button></div>';}).join("")+
+      (ids.length>8?'<div class="n">and '+(ids.length-8)+' more.</div>':"");
+  }
+  boxes().forEach(function(b){b.innerHTML=h;b.classList.toggle("on",!!h);});
+}
+document.addEventListener("click",function(e){
+  var b=e.target.closest&&e.target.closest("[data-nc]");if(!b||!b.closest(".poNC"))return;
+  var a=b.getAttribute("data-nc"),id=b.getAttribute("data-i"),n=b.getAttribute("data-n");
+  if(a==="hideall"){Object.keys(flags).forEach(function(k){hide[k]=1;});paint();}
+  else if(a==="hide"){hide[id]=1;paint();}
+  else if(a==="open"){if(b.getAttribute("data-t")==="1")C.editTask(id);else C.editEvent(id);}
+  else if(a==="ign"){var L=ignored();if(L.indexOf(low(n))<0)L.push(low(n));try{localStorage.setItem(IGN,JSON.stringify(L));}catch(x){}run();}
+  else if(a==="add"){var t=document.querySelector('#menu button[data-tab="contacts"]');if(t)t.click();
+    setTimeout(function(){var f=$("ctName");if(f){if(!f.value)f.value=n;f.focus();window.scrollTo(0,0);}},150);
+    C.toast("Type "+n+"’s full name and cell number, then Save contact. The reminder call is added by itself.","good",7000);}
+});
+
+/* ---------- Settings note, next to "Call the person named in the item" ---------- */
+function card(){
+  if($("poNamedCalls"))return;var after=$("poAutoCall");if(!after||!after.parentNode)return;
+  var c=document.createElement("div");c.className="card";c.id="poNamedCalls";
+  c.innerHTML='<h3>&#128222; Call everyone named in the item</h3><div class="note">When a Calendar or Do List item names two or more saved contacts (e.g. &ldquo;Roland and Jenneca&rsquo;s appointment&rdquo;), each of them gets the reminder call on their <b>cell</b> number. You are not called. Always on.<br>'+
+    '&bull; First names count when only one contact has that first name; otherwise type the full name.<br>&bull; A contact&rsquo;s main number counts as a cell when &ldquo;Main number is&rdquo; says Mobile (in Contacts); landlines are skipped.<br>&bull; Names that are not saved contacts, or people with no cell, show in a yellow box on the Calendar, Reminders and Do List.</div>';
+  after.parentNode.insertBefore(c,after.nextSibling);
+}
+var k=0,iv=setInterval(function(){kindBox();card();if(($("poNamedCalls")&&$("poMainKind"))||++k>40)clearInterval(iv);},250);
+setTimeout(run,1200);setInterval(run,4000);
+window.addEventListener("storage",function(e){if(e.key==="ppm_data_v1"||e.key===IGN)setTimeout(run,200);});
+window.poNamedCalls={who:function(t){var r=who(t,C.data());return {call:r.list.map(function(p){return p.name+" "+p.phone;}),nocell:r.nocell,ask:r.ask.map(function(a){return a.name;})};},run:run};
+})();
+</script>
 </body>
 </html>
